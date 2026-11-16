@@ -59,6 +59,35 @@ class BakeoffTests(unittest.TestCase):
         for calls in (None, "speak", [None], [{"name": "speak"}], [{"arguments": {}}], [{"name": "speak", "arguments": "text"}]):
             self.assertFalse(bakeoff.score(case, calls), calls)
 
+    def test_converse_feeds_results_back_until_the_model_stops(self):
+        def reply(*names):
+            calls = [{"function": {"name": name, "arguments": {}}} for name in names]
+            return {"message": {"content": "" if names else "done", "tool_calls": calls}, "eval_count": 5, "eval_duration": 1_000_000_000}
+
+        script = [reply("play_music"), reply("move_camera", "get_weather"), reply()]
+        seen = []
+
+        def ask(history):
+            seen.append(len(history))
+            return script[len(seen) - 1]
+
+        calls, text, tokens, seconds = bakeoff.converse(ask)
+        self.assertEqual([item["name"] for item in calls], ["play_music", "move_camera", "get_weather"])
+        self.assertEqual(text, "done")
+        self.assertEqual((tokens, seconds), (15, 3.0))
+        self.assertEqual(seen, [0, 2, 5])
+
+    def test_converse_stops_a_model_that_never_stops(self):
+        turns = []
+
+        def ask(history):
+            turns.append(1)
+            return {"message": {"content": "", "tool_calls": [{"function": {"name": "speak", "arguments": {}}}]}}
+
+        calls, _, _, _ = bakeoff.converse(ask)
+        self.assertEqual(len(turns), bakeoff.MAX_TURNS)
+        self.assertEqual(len(calls), bakeoff.MAX_TURNS)
+
     def test_cases_file_is_valid(self):
         data = json.loads((support.ROOT / "backend" / "bakeoff_cases.json").read_text(encoding="utf-8"))
         names = {tool["function"]["name"] for tool in data["tools"]}

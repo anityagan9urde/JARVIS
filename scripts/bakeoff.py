@@ -107,14 +107,43 @@ def _gpu_percent(model: str) -> int | None:
     return None
 
 
-def _chat(model: str, system: str, prompt: str, tools: list[dict], think: bool | None) -> dict:
+MAX_TURNS = 4
+
+
+def _chat(model: str, system: str, prompt: str, tools: list[dict], think: bool | None, history: list[dict] | None = None) -> dict:
     body = {
         "model": model, "stream": False, "tools": tools, "options": OPTIONS,
-        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+        "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}, *(history or [])],
     }
     if think is not None:
         body["think"] = think
     return _post("/api/chat", body)
+
+
+def converse(ask, max_turns: int = MAX_TURNS) -> tuple[list[dict], str, int, float]:
+    """Run a short agent loop: feed each tool call an 'ok' result until the model stops calling tools.
+
+    `ask(history)` returns one Ollama reply. Returns all tool calls, the final text,
+    generated tokens, and generation seconds.
+    """
+    history: list[dict] = []
+    calls: list[dict] = []
+    text = ""
+    tokens = 0
+    seconds = 0.0
+    for _ in range(max_turns):
+        reply = ask(history)
+        message = reply.get("message") or {}
+        tokens += reply.get("eval_count") or 0
+        seconds += (reply.get("eval_duration") or 0) / 1e9
+        text = message.get("content") or text
+        turn_calls = _tool_calls(message)
+        if not turn_calls:
+            break
+        calls += turn_calls
+        history.append({"role": "assistant", "content": message.get("content") or "", "tool_calls": message.get("tool_calls")})
+        history += [{"role": "tool", "tool_name": call["name"], "content": "ok"} for call in turn_calls]
+    return calls, text, tokens, seconds
 
 
 def run_model(model: str, data: dict) -> dict:
@@ -148,17 +177,20 @@ def run_model(model: str, data: dict) -> dict:
     for case in data["cases"]:
         started = time.perf_counter()
         try:
-            reply = _chat(model, data["system"], case["prompt"], data["tools"], think)
-            calls = _tool_calls(reply.get("message") or {})
-            text = (reply.get("message") or {}).get("content") or ""
+            calls, text, used, spent = converse(
+                lambda history: _chat(model, data["system"], case["prompt"], data["tools"], think, history)
+            )
         except (OSError, ValueError) as exc:
-            reply, calls, text = {}, None, f"error: {exc}"
+            calls, text, used, spent = None, f"error: {exc}", 0, 0.0
         wall += time.perf_counter() - started
-        tokens += reply.get("eval_count") or 0
-        eval_seconds += (reply.get("eval_duration") or 0) / 1e9
+        tokens += used
+        eval_seconds += spent
         ok = score(case, calls)
         result["total"] += 1
         result["passed"] += int(ok)
+        if case.get("tier") == "hard":
+            result["hard_total"] = result.get("hard_total", 0) + 1
+            result["hard_passed"] = result.get("hard_passed", 0) + int(ok)
         if not ok:
             result["failed"].append(case["id"])
             result["details"].append({"id": case["id"], "calls": calls, "text": text[:160]})
@@ -178,17 +210,18 @@ def report(results: list[dict], day: str) -> str:
         "",
         "Tool-calling cases from `backend/bakeoff_cases.json`, run on this PC through Ollama at temperature 0.",
         "",
-        "| Model | Passed | Tokens per second | Mean seconds per case | Load seconds | VRAM used (MB) | In GPU memory |",
-        "|---|---|---|---|---|---|---|",
+        "| Model | Passed | Hard cases | Tokens per second | Mean seconds per case | Load seconds | VRAM used (MB) | In GPU memory |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for item in results:
         if item.get("error"):
-            lines.append(f"| {item['model']} | did not run: {item['error']} | | | | | |")
+            lines.append(f"| {item['model']} | did not run: {item['error']} | | | | | | |")
             continue
         vram = "unknown" if item.get("vram_mb") is None else item["vram_mb"]
         share = "unknown" if item.get("gpu_percent") is None else f"{item['gpu_percent']}%"
+        hard = f"{item.get('hard_passed', 0)} of {item['hard_total']}" if item.get("hard_total") else "none"
         lines.append(
-            f"| {item['model']} | {item['passed']} of {item['total']} | {item['tokens_per_second']} | "
+            f"| {item['model']} | {item['passed']} of {item['total']} | {hard} | {item['tokens_per_second']} | "
             f"{item['mean_seconds']} | {item['load_seconds']} | {vram} | {share} |"
         )
     for item in results:
