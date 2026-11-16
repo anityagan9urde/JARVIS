@@ -284,7 +284,7 @@ How the sources are combined:
 
 A note on the manipulation concern. My searches found documented siting and coverage problems with official monitors in India, and no proof of deliberate tampering in Mumbai. The design does not need to settle that question, because it never relies on one operator and it records every divergence. The owner's own sensor is the only source that nobody else can influence, which is why it is the recommended anchor.
 
-- **The view:** an original WebGL globe with animated wind particles over a selectable layer: PM2.5, temperature, rain, or satellite imagery. It zooms from the whole Earth to the owner's region. The orb docks right while it is open. The first open-source version of earth.nullschool.net is a useful reference for the particle technique, and its licence is checked before any code is borrowed.
+- **The view:** an original WebGL globe with animated wind particles over a selectable layer: PM2.5, temperature, rain, or satellite imagery. It zooms from the whole Earth to the owner's region. The orb docks right while it is open. The wind data and particle technique start from God's Eye View's MIT-licensed wind pipeline. See Reuse from God's Eye View.
 - **Updates:** JARVIS speaks up when it matters. Examples are AQI crossing a threshold, a sharp change coming in the next few hours, or rain before a planned outing. The morning briefing includes weather and air.
 - **Health link:** AQI feeds the health module, as listed above.
 - **Privacy:** these services receive a location. JARVIS sends coordinates rounded to about 10 km, never the exact address.
@@ -306,7 +306,30 @@ The owner wants eyes on their neighbourhood through public live cameras. This st
 - **Hard rule:** only cameras that are published for public viewing, or that the owner owns. Directories of unsecured private cameras are never used.
 - **Security:** each feed is untrusted content. It loads through the outbound gateway, its host is added to the allowlist when the owner adds the feed, and it renders in the sandboxed view.
 
-### 11. Security
+### 11. Reuse from God's Eye View
+
+God's Eye View (`bilawalsidhu/gods-eye-view`) is a live open-data globe. Checked on 2026-11-16: its code is MIT licensed, it is very actively maintained, and it is written in JavaScript and Vue on a 3D globe engine. The MIT licence covers code only. Each data feed keeps its own terms.
+
+**What it does not have for this project.** Its camera catalogue has no cameras in India. Its air quality layer covers Canada only. Its voice and chat features call paid cloud models, which conflicts with the local-only rule.
+
+**What is worth taking:**
+
+| Piece | Use in JARVIS | How |
+|---|---|---|
+| Wind pipeline | The wind globe. It reads NOAA GFS and ECMWF wind forecasts directly, with no key, by fetching only the needed bytes of each forecast file. | Borrow the code with its copyright notice. This replaces the earth.nullschool reference as the starting point. |
+| Camera provider packs | The area feeds module. Each camera source is a small pack with its licence, credit, refresh rate, and allowed media hosts, served through a local proxy. | Copy the pattern and its checklist for vetting a source's terms before use |
+| Air quality reading shape | The consensus. Each reading carries provider, scale, value, and band, because indices are not interchangeable. | Copy the idea |
+| Fire detections from NASA FIRMS | An air quality input. Fires upwind explain and predict smoke. | Add as a layer on the wind globe |
+| Flights, ships, satellites overhead | Awareness around Mumbai. Flights are keyless. Ships need a free key. | Later, as extra globe layers |
+| News events layer | Local awareness and briefings | Later |
+| Its MCP server | Lets an agent drive the full globe with tools | Only with the optional World tab below |
+
+**Two ways to use it, and the choice made here.**
+
+1. **Borrow pieces (chosen for the core).** JARVIS keeps its own light globe, its own borderless look, and its outbound allowlist stays short.
+2. **Run the whole app beside JARVIS (optional, later).** A "World" tab shows the full God's Eye View in the docked content area, and JARVIS drives it through its MCP server. It is off by default because it is large, runs its own local server, talks to dozens of outside hosts, and has its own boxed interface. When switched on, its hosts are added to the allowlist as a named group, and its cloud voice features stay disabled.
+
+### 12. Security
 
 The aim is that no data leaves the machine unasked and no door is left open. No one can honestly promise zero vulnerabilities in any software. What this design can do is keep the attack surface very small, deny by default, and test those claims every phase.
 
@@ -407,6 +430,7 @@ Exact thresholds and timings, the orb's shader and particle design, the tool sch
 - https://github.com/JoshPola96/rppg-monitor
 - https://open-meteo.com/en/docs/air-quality-api
 - https://earth.nullschool.net
+- https://github.com/bilawalsidhu/gods-eye-view
 - https://api.windy.com/webcams/docs
 - https://account.windy.com/agreements/windy-api-webcams-terms-of-use
 - https://aqicn.org/city/india/mumbai/mulund-west/
