@@ -237,8 +237,29 @@ A weather module with air quality as a first-class signal, shown the way earth.n
 |---|---|---|
 | Forecast, wind, rain, temperature | Open-Meteo forecast API | Free, no key |
 | AQI, PM2.5, PM10, ozone, NO2, forecast | Open-Meteo air quality API | Free, no key, built on the Copernicus CAMS model. It is a model estimate for the area, not a sensor on the street. |
-| Ground truth near home | Nearest monitoring station through an open station feed such as OpenAQ | To be verified for the owner's city during the build |
 | Satellite imagery | NASA GIBS map tiles | Open, no key: true-colour Earth, aerosol and smoke layers |
+
+**Air quality for Mulund, Mumbai: a consensus, not one number.** The owner does not trust government readings alone, so no single source is ever shown as the truth. Checked on 2026-11-16:
+
+| Source | Who controls it | Status | Weakness |
+|---|---|---|---|
+| Mulund West station | Government (MPCB, published by CPCB) | Confirmed to exist. Reachable through the WAQI feed (free token, non-commercial terms) or OpenAQ (free key). | The source the owner distrusts. Station siting problems are documented in India, and scientists have warned that garden sites under-read. |
+| Neighbouring government stations | Government | To be listed at build time | Same operator, so they are not independent of each other |
+| CAMS model through Open-Meteo | European Copernicus programme | Confirmed live for Mulund, no key | Coarse grid, so it smooths out local peaks |
+| Satellite aerosol readings | NASA and ESA | Open | Measures the whole air column, not street level. Blind under cloud and at night, so weak in monsoon. |
+| Independent sensor networks | Private companies and citizens | Not confirmed for Mulund. A third-party Mulund West reading exists, but I could not identify its operator. | Unknown calibration |
+| **The owner's own sensor** | The owner | Recommended purchase: a small laser PM2.5 sensor on the balcony or window, read over USB or local Wi-Fi | Cheap sensors over-read in humid air, so a humidity correction is applied |
+
+How the sources are combined:
+
+- Everything is converted to raw PM2.5 in micrograms per cubic metre before comparing. AQI scales differ between India and the US, so indices are computed only at the end, and both are shown.
+- The headline value is a weighted median, not a plain average. One source reading far too low or too high cannot drag it.
+- Weights are grouped by who controls the source. Several government stations count as one voice, not several.
+- The spread is always shown next to the headline, with every source's own reading one tap away.
+- A disagreement detector flags when one source departs from the rest: a station sitting well below the others for hours, flatlining, or going silent during peaks. Flags are logged, so there is a record over months of which source diverges and when.
+- Once the owner's own sensor is running, it becomes the anchor. Each outside source is scored against it over time, and the weights follow the evidence.
+
+A note on the manipulation concern. My searches found documented siting and coverage problems with official monitors in India, and no proof of deliberate tampering in Mumbai. The design does not need to settle that question, because it never relies on one operator and it records every divergence. The owner's own sensor is the only source that nobody else can influence, which is why it is the recommended anchor.
 
 - **The view:** an original WebGL globe with animated wind particles over a selectable layer: PM2.5, temperature, rain, or satellite imagery. It zooms from the whole Earth to the owner's region. The orb docks right while it is open. The first open-source version of earth.nullschool.net is a useful reference for the particle technique, and its licence is checked before any code is borrowed.
 - **Updates:** JARVIS speaks up when it matters. Examples are AQI crossing a threshold, a sharp change coming in the next few hours, or rain before a planned outing. The morning briefing includes weather and air.
@@ -315,7 +336,9 @@ Settled by the owner: the camera is a Tapo C200 version 3.0, Spotify Premium is 
 4. **Changing the moodmusic repo.** Default: make PySide6 an optional extra there, on its feature branch.
 5. **Where the window is.** The "gaze out the window" behaviour needs the owner to save that camera position once.
 6. **Quiet hours for camera movement.** Default: 23:00 to 08:00.
-7. **Home location for weather.** Needed once, stored locally, sent out only in rounded form.
+7. **Home location for weather.** Mulund, Mumbai. Stored locally, sent out only in rounded form.
+10. **Own air sensor.** Default: build the consensus from outside sources first, and add the owner's sensor as the anchor when one is bought.
+11. **WAQI and OpenAQ accounts.** Both need a free sign-up by the owner. WAQI's terms are non-commercial.
 8. **Router access.** Isolating the Tapo needs a router that supports a guest network or device rules. Default: assume it does.
 9. **A reference device for vitals.** The rPPG spike needs a fingertip oximeter or smartwatch to compare against. Default: skip the vitals check if none is available.
 
@@ -342,3 +365,8 @@ Exact thresholds and timings, the orb's shader and particle design, the tool sch
 - https://github.com/JoshPola96/rppg-monitor
 - https://open-meteo.com/en/docs/air-quality-api
 - https://earth.nullschool.net
+- https://aqicn.org/city/india/mumbai/mulund-west/
+- https://aqicn.org/data-platform/token/
+- https://data.opencity.in/dataset/mumbai-hourly-air-quality-reports/resource/c497090e-02c3-40a8-88ba-7af93a429908
+- https://www.newslaundry.com/2024/12/31/exclusive-delhi-aqi-data-is-unreliable-air-monitors-flout-norms-blocked-by-trees
+- https://theprint.in/india/bmc-to-install-five-more-air-quality-monitoring-stations-in-mumbais-gardens/3097818/
