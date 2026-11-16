@@ -40,12 +40,50 @@ def ollama_loopback() -> bool:
     return True
 
 
-def status() -> dict:
+def _ollama_port() -> int:
+    value = os.environ.get("JARVIS_OLLAMA_URL") or "http://127.0.0.1:11434"
+    try:
+        return urlsplit(value if "//" in value else "//" + value).port or 11434
+    except ValueError:
+        return 11434
+
+
+def _tcp_sockets():
+    import psutil
+
+    return psutil.net_connections(kind="tcp")
+
+
+def _is_listener(connection) -> bool:
+    # Windows reports some bound, listening sockets with status NONE and no remote end.
+    if connection.status == "LISTEN":
+        return True
+    return connection.status == "NONE" and not getattr(connection, "raddr", None)
+
+
+def ollama_listening(sockets=_tcp_sockets) -> list[str]:
+    """Addresses the Ollama port is actually listening on, read from the system."""
+    port = _ollama_port()
+    try:
+        found = sockets()
+    except Exception:
+        return []
+    addresses = {
+        connection.laddr.ip
+        for connection in found
+        if _is_listener(connection) and connection.laddr and connection.laddr.port == port
+    }
+    return sorted(addresses)
+
+
+def status(sockets=_tcp_sockets) -> dict:
     from . import egress
 
+    listening = ollama_listening(sockets)
     return {
         "token_required": True,
-        "ollama_loopback": ollama_loopback(),
+        "ollama_loopback": ollama_loopback() and all(address in LOOPBACK for address in listening),
+        "ollama_listening": listening,
         "egress_allowed_hosts": sorted(egress.ALLOWED_HOSTS),
         "egress_blocked_recent": list(egress.blocked_log)[-10:],
     }

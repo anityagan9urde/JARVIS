@@ -75,6 +75,33 @@ class SecurityTests(unittest.TestCase):
         with patch.dict(os.environ, {"OLLAMA_HOST": "127.0.0.1:11434"}):
             self.assertTrue(self.security.status()["ollama_loopback"])
 
+    def test_status_flags_ollama_listening_beyond_this_machine(self):
+        from collections import namedtuple
+
+        Address = namedtuple("Address", "ip port")
+        Connection = namedtuple("Connection", "laddr status raddr", defaults=[()])
+
+        def sockets(*pairs):
+            return lambda: [Connection(Address(ip, port), status) for ip, port, status in pairs]
+
+        listening = self.security.ollama_listening
+        self.assertEqual(listening(sockets(("127.0.0.1", 11434, "LISTEN"))), ["127.0.0.1"])
+        self.assertEqual(listening(sockets(("0.0.0.0", 11434, "LISTEN"), ("127.0.0.1", 9999, "LISTEN"))), ["0.0.0.0"])
+        self.assertEqual(listening(sockets(("0.0.0.0", 11434, "ESTABLISHED"))), [])
+        self.assertEqual(listening(sockets(("0.0.0.0", 11434, "NONE"))), ["0.0.0.0"])
+        self.assertEqual(listening(lambda: [Connection(Address("0.0.0.0", 11434), "NONE", Address("10.0.0.9", 5))]), [])
+        self.assertTrue(self.security.status(sockets(("127.0.0.1", 11434, "LISTEN"), ("::1", 11434, "LISTEN")))["ollama_loopback"])
+        for exposed in ("0.0.0.0", "::", "192.168.1.7"):
+            report = self.security.status(sockets((exposed, 11434, "LISTEN")))
+            self.assertFalse(report["ollama_loopback"], exposed)
+            self.assertEqual(report["ollama_listening"], [exposed])
+
+        def denied():
+            raise PermissionError("no access")
+
+        self.assertEqual(listening(denied), [])
+        self.assertTrue(self.security.status(denied)["ollama_loopback"])
+
     def test_security_endpoint(self):
         body = self.client.get("/security", headers=support.HEADERS).json()
         self.assertTrue(body["token_required"])
