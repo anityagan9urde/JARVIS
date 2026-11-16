@@ -110,6 +110,21 @@ Three layers, each cheaper and faster than the one above it:
 
 **Agent loop.** Replace the regex-and-chat `/command` endpoint with a tool-calling loop. Tools are typed and allowlisted, as the existing product plan requires. First tool set: goals and tasks, missions, memory read and write, look (grab a frame from a camera), speak, set output device, music control, move camera, run Codex job, spawn helper.
 
+**Orchestration at the level of Claude Code, run locally.** The owner wants the same quality of agent harness that Claude Code provides, driven by the local model. The harness, not the model, supplies most of that quality, so phase 1 builds these parts:
+
+- A streaming tool loop that runs tools in parallel when they are independent and feeds results back until the task is done.
+- Helper agents with their own context, tool list, and brief, as described below.
+- A task list the agent keeps and updates for multi-step work, visible in the interface.
+- A plan mode: the agent explores read-only, proposes a plan, and acts after approval.
+- Permission modes and per-tool rules, with the review gate for risky actions.
+- Context management: automatic summarising when a conversation grows long, and results too large for context saved to disk and read back in parts.
+- Skills: named, reusable procedures loaded only when relevant. This is also where compiled reasoning lives.
+- Hooks: owner-defined checks that run before or after a tool call.
+- Persistent memory files and a project instruction file read at the start of each session.
+- A full transcript of every session for the Engine layout and the benchmark.
+
+A small model fails differently from a large one, so the harness adds guards that Claude Code does not need: strict validation and repair of tool arguments, loop detection, a cap on steps per task, and the drafting and checking described in Core principle.
+
 **Helper agents.** A helper is a fresh context on the same model with a narrow tool list and a written brief. It returns a short report. One GPU means helpers run one at a time, in a priority queue. Safety events jump the queue. Heavy coding work goes to the existing Codex handoff.
 
 **Permissions.** Unchanged from the product plan. Reading and drafting run unattended. Deleting files, installing software, external messages, purchases, and publishing need review.
