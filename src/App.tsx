@@ -1,10 +1,11 @@
-﻿import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import {
   Activity, ArrowUpRight, CalendarDays, Check, CheckCircle2, ChevronRight,
   Clock3, Command, Cpu, Goal as GoalIcon, LayoutDashboard, ListTodo,
   MicOff, Mic, MonitorOff, Monitor, CameraOff, Camera, Eye, Play, Plus, Radio, RotateCcw, Send,
   ShieldCheck, Sparkles, Target, Trash2, X,
 } from 'lucide-react'
+import AgentPanel from './AgentPanel'
 import { api } from './api'
 import ObservePanel from './ObservePanel'
 import type { AppState, Goal, Mission, Run, SystemStatus, Task } from './types'
@@ -55,8 +56,6 @@ export default function App() {
   const [mediaActive, setMediaActive] = useState<'mic' | 'camera' | 'screen' | null>(null)
   const [selectedRun, setSelectedRun] = useState<Run | null>(null)
   const [commandText, setCommandText] = useState('')
-  const [commandBusy, setCommandBusy] = useState(false)
-  const [responses, setResponses] = useState<{ question: string; reply: string }[]>([])
 
   const refresh = useCallback(async () => {
     try {
@@ -153,23 +152,6 @@ export default function App() {
     }))) setMissionModal(false)
   }
 
-  async function sendCommand(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const question = commandText.trim()
-    if (!question || commandBusy) return
-    setCommandBusy(true)
-    setCommandText('')
-    try {
-      const result = await api.command(question)
-      setResponses((previous) => [{ question, reply: result.reply }, ...previous].slice(0, 8))
-      if (result.changed) await refresh()
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Command failed')
-    } finally {
-      setCommandBusy(false)
-    }
-  }
-
   function removeTask(task: Task) {
     if (window.confirm('Delete task "' + task.title + '"?')) void action(() => api.deleteTask(task.id))
   }
@@ -253,8 +235,7 @@ export default function App() {
                   <div className="panel-title"><div><span className="eyebrow">COMMAND</span><h2>Ask JARVIS</h2></div><div className="command-orb"><Sparkles size={18} /></div></div>
                   <p className="command-intro">Turn an idea into a task, ask for a briefing, or think through your next step.</p>
                   <div className="suggestions"><button onClick={() => setCommandText("What's next")}>What's next?</button><button onClick={() => setCommandText('Add task ')}>Add a task</button><button onClick={() => setCommandText('Create goal ')}>Create a goal</button></div>
-                  {responses.length > 0 && <div className="response-block"><span>You asked: {responses[0].question}</span><p>{responses[0].reply}</p></div>}
-                  <form className="command-form" onSubmit={sendCommand}><label className="sr-only" htmlFor="command-input">Command</label><input id="command-input" value={commandText} onChange={(event) => setCommandText(event.target.value)} placeholder="Type a command..." /><button disabled={commandBusy || !commandText.trim()} aria-label="Send command"><Send size={18} /></button></form>
+                  <AgentPanel text={commandText} setText={setCommandText} onChanged={refresh} onError={setError} />
                   <p className="command-foot">{system?.ollama === 'online' && system.model_installed ? 'Using local model for open questions' : 'Task and goal commands work without a model'}</p>
                 </section>
               </div>

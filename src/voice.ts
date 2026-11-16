@@ -1,0 +1,136 @@
+// JARVIS's voice in the renderer: playback, choice of speaker, and a live loudness reading.
+// Audio goes through Web Audio, so the same graph feeds the speaker and the loudness meter.
+
+import { request } from './api'
+import { matchOutput, type OutputDevice } from './outputMatch'
+
+const STORED_OUTPUT = 'jarvis.outputDevice'
+
+type SinkContext = AudioContext & { setSinkId?: (id: string) => Promise<void>; sinkId?: string }
+export type ClientAction = { name: string; arguments: Record<string, unknown> }
+
+let context: SinkContext | null = null
+let analyser: AnalyserNode | null = null
+let gain: GainNode | null = null
+let queue: Promise<void> = Promise.resolve()
+let playing = 0
+let frame = 0
+const listeners = new Set<(level: number) => void>()
+
+function graph(): { context: SinkContext; analyser: AnalyserNode; gain: GainNode } {
+  if (!context || !analyser || !gain) {
+    context = new AudioContext() as SinkContext
+    analyser = context.createAnalyser()
+    analyser.fftSize = 512
+    gain = context.createGain()
+    analyser.connect(gain)
+    gain.connect(context.destination)
+  }
+  return { context, analyser, gain }
+}
+
+function measure() {
+  if (!analyser) return
+  const samples = new Uint8Array(analyser.fftSize)
+  analyser.getByteTimeDomainData(samples)
+  let sum = 0
+  for (const sample of samples) {
+    const centred = (sample - 128) / 128
+    sum += centred * centred
+  }
+  const level = Math.min(1, Math.sqrt(sum / samples.length) * 3)
+  for (const listener of listeners) listener(level)
+  frame = playing > 0 ? requestAnimationFrame(measure) : 0
+  if (playing === 0) for (const listener of listeners) listener(0)
+}
+
+/** Subscribe to the loudness of JARVIS's voice, from 0 to 1. Returns an unsubscribe function. */
+export function onLevel(listener: (level: number) => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/** Set the playback volume from 0 to 1. */
+export function setVolume(value: number) {
+  graph().gain.gain.value = Math.max(0, Math.min(1, value))
+}
+
+export async function listOutputs(): Promise<OutputDevice[]> {
+  const devices = await navigator.mediaDevices.enumerateDevices()
+  return devices
+    .filter((device) => device.kind === 'audiooutput')
+    .map((device) => ({ deviceId: device.deviceId, label: device.label || 'Unnamed output' }))
+}
+
+/** Route JARVIS's voice to a device chosen by name or id. Returns the device's label. */
+export async function setOutput(nameOrId: string): Promise<string> {
+  const device = matchOutput(await listOutputs(), nameOrId)
+  if (!device) throw new Error('No single speaker matches "' + nameOrId + '".')
+  const { context } = graph()
+  if (!context.setSinkId) throw new Error('This build cannot choose a speaker.')
+  await context.setSinkId(device.deviceId === 'default' ? '' : device.deviceId)
+  try { localStorage.setItem(STORED_OUTPUT, device.deviceId) } catch { /* storage may be unavailable */ }
+  return device.label
+}
+
+async function restoreOutput() {
+  let stored: string | null = null
+  try { stored = localStorage.getItem(STORED_OUTPUT) } catch { return }
+  if (!stored || stored === 'default') return
+  const { context } = graph()
+  if (!context.setSinkId || context.sinkId === stored) return
+  const outputs = await listOutputs()
+  if (outputs.some((device) => device.deviceId === stored)) await context.setSinkId(stored)
+}
+
+async function play(bytes: ArrayBuffer): Promise<void> {
+  const { context, analyser } = graph()
+  if (context.state === 'suspended') await context.resume()
+  await restoreOutput().catch(() => undefined)
+  const buffer = await context.decodeAudioData(bytes)
+  await new Promise<void>((resolve) => {
+    const source = context.createBufferSource()
+    source.buffer = buffer
+    source.connect(analyser)
+    source.onended = () => {
+      playing -= 1
+      resolve()
+    }
+    playing += 1
+    if (!frame) frame = requestAnimationFrame(measure)
+    source.start()
+  })
+}
+
+function decode(base64: string): ArrayBuffer {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+  return bytes.buffer
+}
+
+/** Say text aloud with JARVIS's local voice. Sentences queue, so nothing overlaps. */
+export function speak(text: string): Promise<void> {
+  const spoken = text.trim()
+  if (!spoken) return Promise.resolve()
+  const next = queue.then(async () => {
+    const result = await request<{ audio_base64: string }>('POST', '/speak', { text: spoken })
+    await play(decode(result.audio_base64))
+  })
+  queue = next.catch(() => undefined)
+  return next
+}
+
+/** Carry out the actions the agent asked the interface to perform. Returns notes about failures. */
+export async function runClientActions(actions: ClientAction[]): Promise<string[]> {
+  const problems: string[] = []
+  for (const action of actions) {
+    try {
+      if (action.name === 'speak') await speak(String(action.arguments.text ?? ''))
+      else if (action.name === 'set_output_device') await setOutput(String(action.arguments.device ?? ''))
+    } catch (cause) {
+      problems.push(cause instanceof Error ? cause.message : 'A voice action failed')
+    }
+  }
+  return problems
+}

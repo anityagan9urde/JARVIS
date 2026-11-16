@@ -1,4 +1,4 @@
-﻿export type Goal = {
+export type Goal = {
   id: string
   title: string
   description: string
@@ -57,6 +57,20 @@ export type AppState = {
   missions: Mission[]
   runs: Run[]
   events: Event[]
+}
+
+export type AgentMode = 'ask' | 'plan' | 'careful'
+
+export type AgentStep = { tool: string; arguments: Record<string, unknown>; ok: boolean; summary: string; seconds: number }
+
+export type AgentResult = {
+  reply: string
+  changed: boolean
+  status?: 'done' | 'needs_approval' | 'stopped'
+  session_id?: string
+  steps?: AgentStep[]
+  client_actions?: { name: string; arguments: Record<string, unknown> }[]
+  approval?: { id: string; tool: string; arguments: Record<string, unknown>; reason: string } | null
 }
 
 export type SystemStatus = {

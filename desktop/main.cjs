@@ -132,6 +132,14 @@ function createTray() {
   tray.on('double-click', () => { mainWindow.show(); mainWindow.focus() })
 }
 
+function requestTimeout(apiPath) {
+  if (apiPath.endsWith('/run')) return 1810000
+  // An agent turn can run several model calls and tools, or wait in the GPU queue.
+  if (apiPath === '/command' || apiPath.startsWith('/agent/')) return 600000
+  if (apiPath === '/vision') return 160000
+  return 120000
+}
+
 function trustedSender(event) {
   if (event.sender !== mainWindow?.webContents) throw new Error('Invalid window')
 }
@@ -173,7 +181,7 @@ ipcMain.handle('jarvis:request', async (event, method, apiPath, body) => {
     method,
     headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token },
     body: body === undefined ? undefined : JSON.stringify(body),
-    signal: AbortSignal.timeout(apiPath.endsWith('/run') ? 1810000 : apiPath === '/vision' ? 160000 : 120000),
+    signal: AbortSignal.timeout(requestTimeout(apiPath)),
   })
   const result = await response.json()
   if (!response.ok) throw new Error(typeof result.detail === 'string' ? result.detail : 'Request failed')
