@@ -8,6 +8,31 @@ JARVIS today is a local task and goal console with optional text chat. The owner
 
 This is about ten projects, not one. They share one brain and one perception pipeline, so they are designed together here and built in phases.
 
+## Core principle: maximum intelligence from this machine
+
+Every design choice in this document answers to one rule. **JARVIS derives its intelligence locally, from the hardware listed below, and the goal is to extract more capability from that hardware than accepted practice says is possible.**
+
+The accepted way is to make an assistant smarter by calling a bigger model in the cloud. This project bets on the opposite: a small model becomes far more capable when the system around it is designed well. The thesis to prove or disprove is this:
+
+> A 9 to 12 billion parameter model on one consumer GPU, given structured memory of one person, verification, and the machine's idle time, can match a frontier cloud model on that person's own tasks.
+
+**The rules that follow from it:**
+
+1. **No cloud thinking.** No request is ever answered by an outside model. When JARVIS does not know, it says so. The existing Codex handoff is the one exception: it stays as a tool the owner invokes on purpose, and it is never a silent fallback.
+2. **Compile, don't re-think.** When the model solves the same kind of situation several times, the system turns that solution into something cheaper: a stored procedure, a rule, or a small classifier, each with a test that proves it still works. Intelligence moves downward over time, from the model to skills to reflexes. The model's attention is saved for what is new.
+3. **Idle time is compute.** The GPU sits unused most of the day and all night. JARVIS uses that time. It retries the day's hard or failed questions with far more effort, prepares answers for what the owner is likely to ask tomorrow, condenses memory, and tests its own stored skills.
+4. **Think longer instead of bigger.** A small model that drafts several answers, checks them with tools, and keeps the one that passes can beat a single pass from a larger model. Effort is budgeted by urgency: a reflex in a blink, a spoken answer in a second, a hard problem overnight.
+5. **Tools over tokens.** The model writes a query or a short program and lets the CPU compute the exact answer, instead of reasoning in prose. Facts live in a database and are fetched when needed, not carried in the model's context.
+6. **The smallest model that can do the job.** A tiny model handles sorting and extraction, the main model reasons, and a learned router decides which to wake, escalating only when confidence is low.
+7. **Pixels become symbols early.** The model reads events and numbers. It looks at an image only when it asks to.
+8. **Depth on one person beats breadth on everyone.** JARVIS serves one owner, one home, one routine. Personal baselines, corrections, and memory replace the parameters a general model spends on everyone else. An experiment tests whether training a small personal adapter overnight on the owner's corrections helps, and whether it fits in 12 GB.
+9. **Know what you know.** Every answer and detection carries a confidence that is checked against outcomes, so the system learns when to trust itself.
+10. **A ledger for the hardware.** GPU memory, GPU time, CPU cores, RAM, and disk each have a budget and a measured use. Idle capacity is treated as waste to be put to work: a second model held in RAM for instant swap, saved model contexts on the fast disk so a conversation resumes without recomputing, and spare CPU cores for exact computation.
+
+**How it is measured.** A private benchmark is built from the owner's real tasks and grows every week. The headline number is tasks solved correctly per unit of compute on this machine. Comparing against cloud models is how the thesis gets tested, and that comparison runs only on tasks the owner has approved for sending out, or on rewritten stand-ins. Negative results are reported as plainly as positive ones.
+
+**The honest limit.** A model this size has real ceilings. Long chains of original reasoning and large coding tasks will not match the best cloud models. The claim is narrower and testable: on one person's recurring life and work, system design can close most of the gap. None of the techniques above is new by itself. The contribution would be combining them on one machine, for one person, and measuring the result over months.
+
 ## What exists today (checked 2026-11-16)
 
 | Item | State |
@@ -360,13 +385,16 @@ The aim is that no data leaves the machine unasked and no door is left open. No 
 
 ## Research angles
 
-Each one comes with a baseline and a measurement, so the result is publishable or honestly negative.
+The central thesis is in Core principle above. The angles below are the separate experiments that support it. Each one comes with a baseline and a measurement, so the result is publishable or honestly negative.
 
 1. **Surprise-gated wake.** The LLM sleeps until the cheap layer sees something the routine model did not predict. Baseline: a vision model polled on a fixed timer. Measure GPU-seconds per day, time to detect, and missed events.
 2. **Three-stage alert verification.** Cheap detector, then model check, then human check-in. Measure false alarms per week at each stage against staged test falls and naps.
 3. **Single-GPU agent scheduling.** One loaded model, a shared cached prompt prefix across the orchestrator and helpers, and a priority queue with safety preemption. Measure wake latency and helper throughput against loading a model per agent.
 4. **Foreground-aware governor.** Perception quality traded against the owner's other work. Measure frame-time impact in games with JARVIS on and off.
 5. **Idle-time consolidation.** Does the nightly memory digest improve answers about the owner's habits, compared with raw log retrieval?
+7. **Compiling reasoning downward.** How much of the model's workload moves into skills and reflexes over months, and does accuracy hold? Measure the share of events handled without waking the model, and the error rate of compiled skills against the model's own answers.
+8. **Overnight effort.** Do answers improve when the day's hard questions are retried at night with many drafts and verification? Measure accuracy on the private benchmark with and without the night shift, per unit of GPU time.
+9. **Small models with search against one large pass.** On the owner's tasks, compare the main model with drafting and checking against a single pass, and against approved cloud baselines.
 6. **Embodied expression on a commodity camera.** Does a drive-based idle engine plus a small gesture set on a cheap pan-tilt camera make an assistant feel more alive and easier to read? Baseline: the same assistant with a static camera. Measure gesture recognition accuracy by people who were not told the mapping, and the owner's own ratings over weeks.
 
 The app logs these metrics locally from the first phase, so the data exists if a paper is written.
@@ -375,14 +403,14 @@ The app logs these metrics locally from the first phase, so the data exists if a
 
 | Phase | Delivers | Why here |
 |---|---|---|
-| 0. Groundwork | Python 3.12 worker, security fixes and tests, outbound gateway, encrypted storage, model bake-off, metrics log | Everything depends on it |
-| 1. Brain and voice | Tool-calling loop, helper agents, GPU speech-to-text, Kokoro voice, speaker choice | Makes JARVIS an agent |
+| 0. Groundwork | Python 3.12 worker, security fixes and tests, outbound gateway, encrypted storage, model bake-off, metrics log, hardware ledger, first private benchmark tasks | Everything depends on it, and the thesis needs measurements from day one |
+| 1. Brain and voice | Tool-calling loop with drafting and checking, model router, helper agents, skill store, GPU speech-to-text, Kokoro voice, speaker choice | Makes JARVIS an agent |
 | 2. Orb and pixel eye | New UI in both layouts, voice-reactive orb that docks right for content, corner eye, shared expression state | Needs the voice stream from phase 1 |
 | 3. Weather, air, and area feeds | Data sources, wind globe, air quality consensus and alerts, feed wall, briefing section | Independent of the owner's cameras, and the first real content for the docking orb |
 | 4. Eyes and mood music | Perception service built on moodmusic's vision layers, mood panels, greeting | moodmusic already works, so it is the fastest way to a live camera pipeline |
 | 5. Health module | Module shell, health page, sleep alarm, fall alert, posture, sitting, eye strain, air quality nudges, rPPG spike | Reuses phase 4 signals |
 | 6. Tapo head | Isolated network setup, RTSP and ONVIF source, camera focus switching, gestures, free-will engine | Extends sight to the room and gives JARVIS a body |
-| 7. Learning and evaluation | Corrections, routine model, nightly digest, experiments | Needs weeks of event data |
+| 7. Learning and evaluation | Corrections, routine model, night shift, compiling skills into reflexes, personal adapter experiment, cloud comparison on approved tasks | Needs weeks of event data |
 | Later | Firmware spike, wake word, emergency contact, arm | |
 
 Each phase gets its own implementation plan and ends in something usable.
