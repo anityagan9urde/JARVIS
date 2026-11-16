@@ -14,7 +14,8 @@ let analyser: AnalyserNode | null = null
 let gain: GainNode | null = null
 let queue: Promise<void> = Promise.resolve()
 let playing = 0
-let frame = 0
+let meter = 0
+const METER_MS = 40
 const listeners = new Set<(level: number) => void>()
 
 function graph(): { context: SinkContext; analyser: AnalyserNode; gain: GainNode } {
@@ -39,9 +40,11 @@ function measure() {
     sum += centred * centred
   }
   const level = Math.min(1, Math.sqrt(sum / samples.length) * 3)
-  for (const listener of listeners) listener(level)
-  frame = playing > 0 ? requestAnimationFrame(measure) : 0
-  if (playing === 0) for (const listener of listeners) listener(0)
+  for (const listener of listeners) listener(playing > 0 ? level : 0)
+  if (playing === 0 && meter) {
+    clearInterval(meter)
+    meter = 0
+  }
 }
 
 /** Subscribe to the loudness of JARVIS's voice, from 0 to 1. Returns an unsubscribe function. */
@@ -94,10 +97,12 @@ async function play(bytes: ArrayBuffer): Promise<void> {
     source.connect(analyser)
     source.onended = () => {
       playing -= 1
+      measure()
       resolve()
     }
     playing += 1
-    if (!frame) frame = requestAnimationFrame(measure)
+    // A timer, not animation frames: frames stop when the window is covered, and the voice must still be measured.
+    if (!meter) meter = window.setInterval(measure, METER_MS)
     source.start()
   })
 }
