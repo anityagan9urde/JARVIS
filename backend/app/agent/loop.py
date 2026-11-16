@@ -146,6 +146,11 @@ class Agent:
             return paused
         return await self._run(state, messages)
 
+    def cancel(self, approval_id: str) -> None:
+        """Withdraw a pending approval without running its tool."""
+        with self.connect() as connection:
+            connection.execute("UPDATE agent_approvals SET status = 'cancelled' WHERE id = ? AND status = 'pending'", (approval_id,))
+
     def pending(self) -> list[dict]:
         with self.connect() as connection:
             rows = connection.execute(
@@ -163,13 +168,12 @@ class Agent:
     # ---------- the loop ----------
 
     async def _run(self, state: dict, messages: list[dict]) -> TurnResult:
-        system = self._system(state["mode"])
         nudge = None
         while state["step"] < state["max_steps"]:
             messages = await self._compact(state, messages)
             offered = [] if state["no_tools"] else self._offered(state)
             try:
-                result = await self._ask(state, system, messages, offered, nudge)
+                result = await self._ask(state, messages, offered, nudge)
             except llm.MalformedToolCall:
                 state["malformed"] += 1
                 if state["malformed"] > MAX_MALFORMED:
@@ -192,13 +196,13 @@ class Agent:
             if paused:
                 return paused
         try:
-            result = await self._ask(state, system, messages, [], "You have reached the step limit. Tell the owner what you did and what is left to do.")
+            result = await self._ask(state, messages, [], "You have reached the step limit. Tell the owner what you did and what is left to do.")
             return self._finish(state, messages, "stopped", result.text)
         except llm.ModelUnavailable:
             return self._finish(state, messages, "stopped", "I reached the step limit before finishing.", save=False)
 
-    async def _ask(self, state: dict, system: str, messages: list[dict], offered: list[dict], nudge: str | None):
-        outgoing = [{"role": "system", "content": system}, *messages]
+    async def _ask(self, state: dict, messages: list[dict], offered: list[dict], nudge: str | None):
+        outgoing = [{"role": "system", "content": self._system(state["mode"])}, *messages]
         if nudge:
             outgoing.append({"role": "user", "content": nudge})
         kwargs = {"tools": offered or None, "options": {"temperature": 0.2}, "timeout": 180.0}

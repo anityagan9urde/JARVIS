@@ -1,9 +1,9 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import io
 from functools import lru_cache
 
-from .main import data_dir
+from .paths import data_dir
 
 
 @lru_cache(maxsize=1)

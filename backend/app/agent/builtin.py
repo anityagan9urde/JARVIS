@@ -1,0 +1,166 @@
+"""The tools JARVIS has in phase 1."""
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime, timezone
+
+from .. import ledger, vault
+from . import context, helpers, memory, skills
+from .tools import Registry, Tool
+
+TODO_STATES = ("pending", "in_progress", "done")
+WHEN_HINT = "An ISO date and time in the owner's local time, for example 2026-11-17T08:00."
+
+
+def _schema(properties: dict | None = None, required: list[str] | None = None) -> dict:
+    return {"type": "object", "properties": properties or {}, "required": required or []}
+
+
+def _utc(text: str) -> str:
+    try:
+        moment = datetime.fromisoformat(text.strip())
+    except ValueError:
+        raise ValueError("Use a date and time like 2026-11-17T08:00.") from None
+    if moment.tzinfo is None:
+        moment = moment.astimezone()
+    return moment.astimezone(timezone.utc).isoformat()
+
+
+def _match(tasks: list[dict], title: str) -> dict:
+    wanted = title.strip().casefold()
+    exact = [task for task in tasks if task["title"].casefold() == wanted]
+    found = exact or [task for task in tasks if wanted in task["title"].casefold()]
+    if not found:
+        raise ValueError(f"No open task matches '{title}'.")
+    if len(found) > 1:
+        raise ValueError("More than one open task matches: " + "; ".join(task["title"] for task in found[:6]) + ". Be more specific.")
+    return found[0]
+
+
+def registry(worker) -> Registry:
+    """Build the registry. `worker` is the app.main module, which owns tasks, goals and missions."""
+
+    def open_tasks() -> list[dict]:
+        return [task for task in worker.state()["tasks"] if task["status"] == "open"]
+
+    async def list_tasks(ctx):
+        return [{"title": task["title"], "priority": task["priority"], "due": task["due_at"]} for task in open_tasks()] or "There are no open tasks."
+
+    async def create_task(ctx, title, priority=2, due=None):
+        task = worker.create_task(worker.TaskCreate(title=title, priority=min(max(priority, 1), 3), due_at=_utc(due) if due else None))
+        return f"Added task: {task['title']}"
+
+    async def complete_task(ctx, title):
+        task = _match(open_tasks(), title)
+        worker.patch_task(task["id"], worker.TaskPatch(status="done"))
+        return f"Marked done: {task['title']}"
+
+    async def delete_task(ctx, title):
+        task = _match(open_tasks(), title)
+        worker.delete_task(task["id"])
+        return f"Deleted task: {task['title']}"
+
+    async def create_goal(ctx, title):
+        goal = worker.create_goal(worker.GoalCreate(title=title))
+        return f"Created goal: {goal['title']}"
+
+    async def schedule_mission(ctx, kind, when, repeat="once"):
+        title = "Daily briefing" if kind == "briefing" else "Task review"
+        mission = worker.create_mission(worker.MissionCreate(
+            title=title, kind=kind, scheduled_at=_utc(when), repeat="daily" if repeat == "daily" else "none",
+        ))
+        return f"Scheduled {title.lower()} for {mission['scheduled_at']} ({'every day' if repeat == 'daily' else 'once'})."
+
+    async def remember(ctx, fact):
+        with ctx.connect() as connection:
+            memory.remember(connection, fact)
+        return "Remembered."
+
+    async def recall(ctx, query):
+        with ctx.connect() as connection:
+            found = memory.recall(connection, query)
+        return [{"fact_id": item["id"], "fact": item["fact"]} for item in found] or "Nothing in memory matches that."
+
+    async def forget(ctx, fact_id):
+        with ctx.connect() as connection:
+            if not memory.forget(connection, fact_id):
+                raise ValueError("There is no fact with that id. Use recall to find it.")
+        return "Forgotten."
+
+    async def list_skills(ctx):
+        return skills.index() or "There are no skills yet."
+
+    async def load_skill(ctx, name):
+        try:
+            return skills.load(name)
+        except skills.SkillNotFound:
+            raise ValueError(f"There is no skill named {name}.") from None
+
+    async def read_result(ctx, id, offset=0):
+        return context.read_spill(id, offset)
+
+    async def system_stats(ctx):
+        reading = await asyncio.to_thread(ledger.sample)
+        gpu = reading["gpu"]
+        return {
+            "gpu": None if gpu is None else {"memory_used_mb": gpu["vram_used_mb"], "memory_total_mb": gpu["vram_total_mb"], "load_percent": gpu["util"], "temperature_c": gpu["temp_c"]},
+            "cpu_percent": reading["cpu_percent"],
+            "ram_used_mb": reading["ram_used_mb"], "ram_total_mb": reading["ram_total_mb"],
+            "disk_free_gb": reading["disk_free_gb"],
+        }
+
+    async def update_todos(ctx, todos):
+        clean = []
+        for item in todos:
+            title = str(item.get("title") or "").strip() if isinstance(item, dict) else ""
+            if not title:
+                raise ValueError("Each item needs a title.")
+            status = str(item.get("status") or "pending").strip().lower()
+            if status not in TODO_STATES:
+                raise ValueError("Each item needs a status of pending, in_progress or done.")
+            clean.append({"title": title[:200], "status": status})
+        with ctx.connect() as connection:
+            vault.put(connection, "todos", clean[:30])
+        return f"Task list updated: {len(clean[:30])} items."
+
+    async def spawn_helper(ctx, brief):
+        return await helpers.run(ctx.agent, ctx.session_id, brief)
+
+    text = {"type": "string"}
+    tools = Registry()
+    for tool in (
+        Tool("list_tasks", "Read the owner's open tasks with priority and due time.", _schema(), "read", list_tasks),
+        Tool("create_task", "Add one task to the owner's task list. Call once per task.", _schema({
+            "title": text, "priority": {"type": "integer", "description": "1 is highest, 3 is lowest. Default 2."},
+            "due": {"type": "string", "description": "Optional. " + WHEN_HINT},
+        }, ["title"]), "act", create_task),
+        Tool("complete_task", "Mark one existing open task as done, found by its title.", _schema({"title": text}, ["title"]), "act", complete_task),
+        Tool("delete_task", "Permanently delete one open task, found by its title.", _schema({"title": text}, ["title"]), "review", delete_task),
+        Tool("create_goal", "Create a long-term goal. Goals are bigger than tasks.", _schema({"title": text}, ["title"]), "act", create_goal),
+        Tool("schedule_mission", "Schedule a briefing or a task review to run later, once or every day.", _schema({
+            "kind": {"type": "string", "enum": ["briefing", "task_review"]},
+            "when": {"type": "string", "description": WHEN_HINT},
+            "repeat": {"type": "string", "enum": ["once", "daily"]},
+        }, ["kind", "when"]), "act", schedule_mission),
+        Tool("remember", "Save a lasting fact about the owner to long-term memory.", _schema({"fact": text}, ["fact"]), "act", remember),
+        Tool("recall", "Search long-term memory for something the owner said before.", _schema({"query": text}, ["query"]), "read", recall),
+        Tool("forget", "Permanently remove one fact from long-term memory, by the fact_id that recall returned.", _schema({"fact_id": text}, ["fact_id"]), "review", forget),
+        Tool("list_skills", "List the saved skills: named procedures for recurring jobs.", _schema(), "read", list_skills),
+        Tool("load_skill", "Load the full steps of one saved skill by name.", _schema({"name": text}, ["name"]), "read", load_skill),
+        Tool("read_result", "Read more of a tool result that was too long to show in full.", _schema({
+            "id": text, "offset": {"type": "integer", "description": "Character position to start from."},
+        }, ["id"]), "read", read_result),
+        Tool("system_stats", "Read this computer's live GPU, CPU, memory and disk use.", _schema(), "read", system_stats),
+        Tool("update_todos", "Replace your own working task list for a multi-step job. Send the whole list each time.", _schema({
+            "todos": {"type": "array", "items": {"type": "object", "properties": {
+                "title": text, "status": {"type": "string", "enum": list(TODO_STATES)},
+            }, "required": ["title", "status"]}},
+        }, ["todos"]), "act", update_todos),
+        Tool("spawn_helper", "Hand a long, self-contained job to a helper agent and get its report. Use for research or multi-step work, not for one quick action.", _schema({
+            "brief": {"type": "string", "description": "Everything the helper needs to know. It cannot see this conversation."},
+        }, ["brief"]), "act", spawn_helper),
+        Tool("speak", "Say something aloud to the owner through the chosen speaker.", _schema({"text": text}, ["text"]), "client", None),
+        Tool("set_output_device", "Choose which speaker JARVIS talks through, by device name.", _schema({"device": text}, ["device"]), "client", None),
+    ):
+        tools.add(tool)
+    return tools

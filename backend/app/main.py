@@ -17,17 +17,12 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from . import benchmark, egress, ledger, llm, metrics, security, vault
+from .agent import loop as agent_loop, transcript
+from .paths import data_dir
 
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat()
-
-
-def data_dir() -> Path:
-    root = os.environ.get("JARVIS_DATA_DIR")
-    path = Path(root) if root else Path(os.environ.get("LOCALAPPDATA", Path.home())) / "JARVIS"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
 
 
 DB_PATH = data_dir() / "jarvis.sqlite3"
@@ -132,6 +127,8 @@ def setup_modules() -> None:
         vault.setup(connection)
         metrics.setup(connection)
         benchmark.setup(connection)
+        transcript.setup(connection)
+        agent_loop.setup(connection)
 
 
 def rows(connection: sqlite3.Connection, query: str, args: tuple = ()) -> list[dict]:
