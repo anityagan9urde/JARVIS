@@ -111,6 +111,43 @@ class AgentApiTests(unittest.TestCase):
         body = self.post("/command", {"text": "tell me something"}).json()
         self.assertIn("unavailable", body["reply"].lower())
 
+    def test_command_with_a_stale_session_starts_a_new_one(self):
+        self.script(reply("Fresh start."))
+        body = self.post("/command", {"text": "hello again", "session_id": "0" * 32}).json()
+        self.assertEqual(body["reply"], "Fresh start.")
+        self.assertNotEqual(body["session_id"], "0" * 32)
+
+    def test_security_reports_broken_hooks(self):
+        from app.agent import hooks
+
+        self.assertIsNone(self.get("/security").json()["hooks_error"])
+        hooks.path().write_text("{broken", encoding="utf-8")
+        try:
+            self.assertTrue(self.get("/security").json()["hooks_error"])
+        finally:
+            hooks.path().unlink()
+
+    def test_voice_prepare_starts_missing_downloads(self):
+        import asyncio
+        from unittest.mock import patch
+
+        from app import models
+
+        started = []
+
+        async def fake_ensure(name, **kwargs):
+            started.append(name)
+            await asyncio.sleep(0)
+            return models.directory(name)
+
+        with patch.object(models, "present", lambda name, manifest=None: name == "kokoro-v1"), patch.object(models, "ensure", fake_ensure):
+            body = self.post("/voice/prepare", {}).json()
+            self.assertEqual(body["models"], {"whisper-small-en": "downloading", "kokoro-v1": "ready"})
+            status = self.get("/voice").json()
+        self.assertEqual(started, ["whisper-small-en"])
+        self.assertIn(status["models"]["whisper-small-en"], ("downloading", "missing", "ready"))
+        self.assertEqual(self.client.post("/voice/prepare").status_code, 401)
+
     def test_agent_routes_require_token(self):
         for method, path in (("POST", "/agent/turn"), ("GET", "/agent/approvals"), ("POST", "/agent/approvals/x"), ("GET", "/agent/sessions"), ("GET", "/agent/sessions/x/events")):
             self.assertEqual(self.client.request(method, path).status_code, 401, path)

@@ -1,6 +1,6 @@
 # Phase 1 Brain and Voice Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Turn JARVIS from a chat box into a local agent: a tool-calling harness with helpers, permissions, plan mode, memory, skills, hooks and transcripts, plus a GPU-capable ear, a local voice, and a choice of speaker.
 
@@ -68,8 +68,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 - `Registry.add(tool)`, `.get(name) -> Tool | None`, `.schemas(tiers: set[str] | None = None, names: set[str] | None = None) -> list[dict]` (Ollama format), `.names()`.
 - `validate(tool: Tool, arguments: dict) -> tuple[dict, list[str]]`: drops unknown keys, coerces `"1"`→`1`, `"true"`→`True`, numbers→strings where the schema says string, matches enums case-insensitively after trimming, reports missing required keys and unrepairable values as messages.
 
-- [ ] Tests: `test_schema_export_filters_by_tier_and_name`, `test_duplicate_or_bad_tier_rejected`, `test_coerces_integer_boolean_string`, `test_enum_case_and_whitespace_repaired`, `test_unknown_keys_dropped`, `test_missing_required_reported`, `test_unrepairable_value_reported`, `test_non_dict_arguments_reported`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `test_schema_export_filters_by_tier_and_name`, `test_duplicate_or_bad_tier_rejected`, `test_coerces_integer_boolean_string`, `test_enum_case_and_whitespace_repaired`, `test_unknown_keys_dropped`, `test_missing_required_reported`, `test_unrepairable_value_reported`, `test_non_dict_arguments_reported`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 2: Memory and skills
 
@@ -79,8 +79,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 - `memory.remember(connection, fact: str) -> dict` (`id`, `fact`, `created_at`; exact duplicates return the existing row), `memory.recall(connection, query: str, limit: int = 5) -> list[dict]` (keyword overlap score, newest first on ties), `memory.forget(connection, fact_id: str) -> bool`, `memory.digest(connection, max_chars: int = 1200) -> str`. Stored under vault name `memory`.
 - `skills.directory() -> Path` (`<data>/skills`), `skills.index() -> list[dict]` (`name`, `description`), `skills.load(name: str) -> str` raising `skills.SkillNotFound`; names must match `[a-z0-9][a-z0-9-]{0,63}`. A skill file is Markdown with a `name:` and `description:` front matter block.
 
-- [ ] Tests: `test_remember_recall_forget`, `test_duplicate_fact_not_stored_twice`, `test_recall_ranks_by_overlap`, `test_digest_respects_limit`, `test_memory_not_plaintext_in_database`, `test_skill_index_and_load`, `test_skill_traversal_refused`, `test_malformed_skill_file_skipped`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `test_remember_recall_forget`, `test_duplicate_fact_not_stored_twice`, `test_recall_ranks_by_overlap`, `test_digest_respects_limit`, `test_memory_not_plaintext_in_database`, `test_skill_index_and_load`, `test_skill_traversal_refused`, `test_malformed_skill_file_skipped`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 3: Hooks and transcript
 
@@ -90,8 +90,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 - `hooks.load() -> hooks.Rules` from `<data>/hooks.json`: a list of `{"tool": glob, "action": "deny" | "review" | "allow", "reason": str}`. `Rules.error: str | None`. `Rules.decide(tool_name: str) -> tuple[str, str]` returning (`"allow" | "deny" | "review"`, reason); first match wins; no match is `allow`. When `error` is set, every decision is `review`.
 - `transcript.setup(connection)`; `transcript.start(connection, parent_id: str | None = None, kind: str = "main") -> str`; `transcript.append(connection, session_id, kind: str, payload: dict) -> int`; `transcript.events(connection, session_id, after: int = 0) -> list[dict]`; `transcript.sessions(connection, limit: int = 20) -> list[dict]`. Payloads are sealed.
 
-- [ ] Tests: `test_no_file_allows`, `test_first_match_wins_with_globs`, `test_malformed_file_forces_review`, `test_unknown_action_is_malformed`, `test_transcript_roundtrip_and_after`, `test_transcript_payload_not_plaintext`, `test_sessions_listed_newest_first`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `test_no_file_allows`, `test_first_match_wins_with_globs`, `test_malformed_file_forces_review`, `test_unknown_action_is_malformed`, `test_transcript_roundtrip_and_after`, `test_transcript_payload_not_plaintext`, `test_sessions_listed_newest_first`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 4: The turn loop
 
@@ -108,15 +108,15 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 - Modes: `ask` (act tools run, review-tier tools pause for approval), `plan` (only read-tier tools are offered; the reply is a plan), `careful` (act tools pause too).
 - Behaviour: unknown tool and invalid arguments return an error result to the model; read-tier calls in one step run concurrently; client-tier calls are collected into `client_actions` and answered `ok`; tool results are wrapped as data; results over 2000 characters are spilled.
 
-- [ ] Tests (scripted fake model): `test_plain_answer`, `test_single_tool_then_answer`, `test_parallel_read_tools_run_concurrently`, `test_unknown_tool_reported_to_model`, `test_invalid_arguments_reported_to_model`, `test_step_cap_stops`, `test_repeated_identical_call_stopped`, `test_malformed_tool_call_retried_then_falls_back`, `test_model_unavailable_gives_clear_reply`, `test_plan_mode_offers_only_read_tools`, `test_client_actions_collected`, `test_large_result_spilled`, `test_compaction_keeps_recent_messages`, `test_gpu_slot_orders_by_priority`, `test_transcript_records_every_step`, `test_session_continues_across_turns`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests (scripted fake model): `test_plain_answer`, `test_single_tool_then_answer`, `test_parallel_read_tools_run_concurrently`, `test_unknown_tool_reported_to_model`, `test_invalid_arguments_reported_to_model`, `test_step_cap_stops`, `test_repeated_identical_call_stopped`, `test_malformed_tool_call_retried_then_falls_back`, `test_model_unavailable_gives_clear_reply`, `test_plan_mode_offers_only_read_tools`, `test_client_actions_collected`, `test_large_result_spilled`, `test_compaction_keeps_recent_messages`, `test_gpu_slot_orders_by_priority`, `test_transcript_records_every_step`, `test_session_continues_across_turns`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 5: Approvals and hooks in the loop
 
 **Files:** `backend/app/agent/loop.py`, `tests/test_agent_approvals.py`
 
-- [ ] Tests: `test_review_tool_pauses_and_resumes_on_approve`, `test_denied_approval_tells_model_and_continues`, `test_hook_deny_blocks_tool`, `test_hook_review_upgrades_act_tool`, `test_injected_instruction_in_result_cannot_skip_approval`, `test_approval_cannot_be_used_twice`, `test_unknown_approval_id_rejected`, `test_pending_approval_survives_in_database`.
-- [ ] Fail, implement (pending approvals stored sealed in table `approvals`), pass, commit.
+- [x] Tests: `test_review_tool_pauses_and_resumes_on_approve`, `test_denied_approval_tells_model_and_continues`, `test_hook_deny_blocks_tool`, `test_hook_review_upgrades_act_tool`, `test_injected_instruction_in_result_cannot_skip_approval`, `test_approval_cannot_be_used_twice`, `test_unknown_approval_id_rejected`, `test_pending_approval_survives_in_database`.
+- [x] Fail, implement (pending approvals stored sealed in table `approvals`), pass, commit.
 
 ### Task 6: Helpers, deliberation, built-in tools
 
@@ -127,8 +127,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 - `deliberate.best(question: str, ask, drafts: int = 3) -> str`: drafts at temperature 0.7, then one judging call at temperature 0 that returns the number of the best draft; a bad judge reply selects draft 1.
 - `builtin.registry(worker) -> Registry` with: `list_tasks`, `create_task`, `complete_task`, `create_goal`, `schedule_mission` (act); `delete_task`, `forget` (review); `remember` (act), `recall`, `list_skills`, `load_skill`, `read_result`, `system_stats` (read); `update_todos` (act); `spawn_helper` (act); `speak`, `set_output_device` (client).
 
-- [ ] Tests: `test_helper_gets_fresh_context_and_restricted_tools`, `test_helper_report_truncated`, `test_deliberate_picks_judged_draft`, `test_deliberate_survives_bad_judge`, `test_task_tools_change_state`, `test_complete_task_matches_by_title`, `test_delete_task_is_review_tier`, `test_read_result_refuses_traversal`, `test_update_todos_validates_status`, `test_every_builtin_has_valid_schema`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `test_helper_gets_fresh_context_and_restricted_tools`, `test_helper_report_truncated`, `test_deliberate_picks_judged_draft`, `test_deliberate_survives_bad_judge`, `test_task_tools_change_state`, `test_complete_task_matches_by_title`, `test_delete_task_is_review_tier`, `test_read_result_refuses_traversal`, `test_update_todos_validates_status`, `test_every_builtin_has_valid_schema`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 7: Endpoints and the command box
 
@@ -136,8 +136,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 
 **Produces:** `POST /agent/turn {text, session_id?, mode?, effort?}`, `POST /agent/approvals/{id} {approve}`, `GET /agent/sessions`, `GET /agent/sessions/{id}/events?after=`. `/command` keeps its instant fast paths, then runs an agent turn. The panel shows the reply, each step, an Approve and Deny prompt, and an Ask or Plan switch.
 
-- [ ] Tests: `test_turn_endpoint_with_fake_model`, `test_approval_endpoint_flow`, `test_events_endpoint`, `test_command_fast_path_still_instant`, `test_agent_routes_require_token` (already covered by the phase 0 route sweep; asserted to include the new paths).
-- [ ] Fail, implement, pass. `npm run build`, `npm run check:security`. Run one real turn against `gemma4:12b` and record the result. Commit.
+- [x] Tests: `test_turn_endpoint_with_fake_model`, `test_approval_endpoint_flow`, `test_events_endpoint`, `test_command_fast_path_still_instant`, `test_agent_routes_require_token` (already covered by the phase 0 route sweep; asserted to include the new paths).
+- [x] Fail, implement, pass. `npm run build`, `npm run check:security`. Run one real turn against `gemma4:12b` and record the result. Commit.
 
 ### Task 8: Pinned model downloads
 
@@ -145,8 +145,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 
 **Produces:** `models.path(name: str) -> Path` (downloads if missing), `models.ModelError`. Each manifest entry lists files with `url`, `sha256`, `size`. Hosts are allowed for the download and removed after. A checksum mismatch deletes the file and raises.
 
-- [ ] Tests (mock transport): `test_download_verifies_checksum`, `test_mismatch_deletes_and_raises`, `test_hosts_removed_after_download`, `test_existing_verified_file_not_downloaded_again`, `test_unknown_model_raises`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests (mock transport): `test_download_verifies_checksum`, `test_mismatch_deletes_and_raises`, `test_hosts_removed_after_download`, `test_existing_verified_file_not_downloaded_again`, `test_unknown_model_raises`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 9: Hearing
 
@@ -154,8 +154,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 
 **Produces:** `speech.load(device: str = "auto")` tries CUDA and falls back to CPU with `int8`; model name from `JARVIS_STT_MODEL` (default `small.en`), fetched through `models.path`. `speech.info() -> dict` (`device`, `model`).
 
-- [ ] Tests: `test_cuda_failure_falls_back_to_cpu`, `test_model_comes_from_pinned_path`.
-- [ ] Fail, implement, pass. Transcribe a generated spoken sample for real. Commit.
+- [x] Tests: `test_cuda_failure_falls_back_to_cpu`, `test_model_comes_from_pinned_path`.
+- [x] Fail, implement, pass. Transcribe a generated spoken sample for real. Commit.
 
 ### Task 10: Voice and speaker choice
 
@@ -163,8 +163,8 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 
 **Produces:** `tts.synthesize(text: str, voice: str = "bm_george") -> tuple[bytes, int]` (WAV bytes, sample rate); `tts.Unavailable`; text capped at 2000 characters. `POST /speak {text, voice?}` returns `{audio_base64, sample_rate}` or 503. `voice.ts`: `speak(text)`, `listOutputs()`, `setOutput(nameOrId)` with fuzzy name matching, `onLevel(callback)` for loudness.
 
-- [ ] Tests: `test_speak_endpoint_returns_wav`, `test_speak_unavailable_is_503`, `test_text_cap`, `test_output_name_matching` (TypeScript logic mirrored in a small pure function tested with `node --test`).
-- [ ] Fail, implement, pass. Run the muted end-to-end script: the app lists output devices, synthesises a sentence, plays it at zero volume, and reports a non-zero loudness reading. Commit.
+- [x] Tests: `test_speak_endpoint_returns_wav`, `test_speak_unavailable_is_503`, `test_text_cap`, `test_output_name_matching` (TypeScript logic mirrored in a small pure function tested with `node --test`).
+- [x] Fail, implement, pass. Run the muted end-to-end script: the app lists output devices, synthesises a sentence, plays it at zero volume, and reports a non-zero loudness reading. Commit.
 
 ---
 

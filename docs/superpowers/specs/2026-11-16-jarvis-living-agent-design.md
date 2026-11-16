@@ -133,6 +133,11 @@ Gemma is the most accurate and the fastest, and it costs 2.5 GB more memory. Qwe
 
 A small model fails differently from a large one, so the harness adds guards that Claude Code does not need: strict validation and repair of tool arguments, loop detection, a cap on steps per task, and the drafting and checking described in Core principle.
 
+**Phase 1 status (2026-11-16).** Built and tested: the tool loop with parallel read tools, helper agents, the working task list, plan mode, three permission modes with an approval gate, context compaction and large-result spill, skills, hooks, sealed memory, a standing instruction file, sealed transcripts, and the small-model guards. Also built: drafting and checking for high-effort answers, GPU-first hearing, the Kokoro voice, and speaker choice. Deferred with reasons:
+
+- **Model router.** Gemma uses 9.2 GB, so the 4 GB small model cannot sit beside it on the card. The instant fast paths in the command box are the cheap tier for now.
+- **Token streaming.** The interface shows steps after each turn. Streaming arrives with the phase 2 interface.
+
 **Helper agents.** A helper is a fresh context on the same model with a narrow tool list and a written brief. It returns a short report. One GPU means helpers run one at a time, in a priority queue. Safety events jump the queue. Heavy coding work goes to the existing Codex handoff.
 
 **Permissions.** Unchanged from the product plan. Reading and drafting run unattended. Deleting files, installing software, external messages, purchases, and publishing need review.

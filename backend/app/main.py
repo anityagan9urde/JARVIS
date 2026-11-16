@@ -524,8 +524,12 @@ async def command(body: CommandInput):
     if re.match(r"^(?:what(?:'s| is) next|brief me|today)$", message, re.I):
         with db_session() as connection:
             return {"reply": mission_output(connection, "briefing"), "changed": False}
-    result = await agent().turn(body.session_id, message, mode=body.mode)
-    return {**result.as_dict(), "changed": result.changed}
+    try:
+        result = await agent().turn(body.session_id, message, mode=body.mode)
+    except ValueError:
+        # The conversation the interface remembers no longer exists. Start a new one.
+        result = await agent().turn(None, message, mode=body.mode)
+    return result.as_dict()
 
 
 def decode_data(payload: str, allowed: tuple[str, ...], max_bytes: int) -> bytes:
@@ -693,11 +697,41 @@ async def speak(body: SpeakInput):
     return {"audio_base64": base64.b64encode(audio).decode("ascii"), "sample_rate": rate}
 
 
+VOICE_MODELS = ("whisper-small-en", "kokoro-v1")
+_downloads: dict[str, asyncio.Task] = {}
+
+
+def _voice_models() -> dict[str, str]:
+    from . import models as model_files
+
+    status = {}
+    for name in VOICE_MODELS:
+        task = _downloads.get(name)
+        if model_files.present(name):
+            status[name] = "ready"
+        elif task is not None and not task.done():
+            status[name] = "downloading"
+        elif task is not None and task.exception() is not None:
+            status[name] = f"failed: {task.exception()}"
+        else:
+            status[name] = "missing"
+    return status
+
+
 @app.get("/voice")
 def voice_status():
-    from . import models as model_files, speech
+    from . import speech
 
-    return {
-        "speech": speech.info(),
-        "models": {name: model_files.present(name) for name in ("whisper-small-en", "kokoro-v1")},
-    }
+    return {"speech": speech.info(), "models": _voice_models()}
+
+
+@app.post("/voice/prepare")
+async def voice_prepare():
+    """Start downloading any voice model that is missing, so first use does not wait."""
+    from . import models as model_files
+
+    for name in VOICE_MODELS:
+        task = _downloads.get(name)
+        if not model_files.present(name) and (task is None or task.done()):
+            _downloads[name] = asyncio.create_task(model_files.ensure(name))
+    return {"models": _voice_models()}

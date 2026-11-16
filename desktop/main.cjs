@@ -145,6 +145,8 @@ function requestTimeout(apiPath) {
   if (apiPath.endsWith('/run')) return 1810000
   // An agent turn can run several model calls and tools, or wait in the GPU queue.
   if (apiPath === '/command' || apiPath.startsWith('/agent/')) return 600000
+  // The first spoken or heard sentence may wait for a model download.
+  if (apiPath === '/speak' || apiPath === '/transcribe') return 600000
   if (apiPath === '/vision') return 160000
   return 120000
 }
