@@ -99,7 +99,9 @@ Three layers, each cheaper and faster than the one above it:
 
 In Age of Ultron, JARVIS appears as a warm orange-gold sphere of glowing nodes and filaments. The new interface is an original WebGL version of that idea, built with three.js. No film assets are used.
 
-- The orb is the centre of the main window. Tasks, missions, and activity become panels around it.
+- The orb rests in the centre of the main window. Tasks, missions, and activity become panels around it.
+- When JARVIS wants to show something, such as a web page, statistics, the weather globe, or a camera view, the orb glides to the right side and shrinks, and the content takes the freed space. When the content is dismissed, the orb glides back to the centre. The model triggers this with a `show` tool.
+- Web pages are shown in a separate locked-down view that cannot reach JARVIS's own data or tools. See Security.
 - JARVIS's voice goes through an audio analyser. Loudness drives the orb's size and glow, so it swells and shrinks as it speaks.
 - States have distinct motion: idle drift, listening, thinking, speaking, alert (red pulse).
 - It renders on the GPU, drops to a few frames per second when the window is hidden, and has a reduced-motion setting.
@@ -127,6 +129,14 @@ One Python process owns every camera. It runs on Python 3.12 because MediaPipe h
 
 Models run through ONNX Runtime on the GPU where a GPU build exists, at 5 to 8 frames per second. **CPU target: under 5% average.** A governor watches GPU load and foreground fullscreen apps, and lowers the frame rate or pauses non-safety detectors while the owner is gaming.
 
+**Many cameras, one focus.** JARVIS has access to every camera: the webcam, the Tapo, and any added later. Running every detector on every camera would waste the machine, so attention works the way eyes do:
+
+- Every camera gets a cheap peripheral watch: motion and "is a person here", a few times per second.
+- One camera at a time is the focus and gets the full detector stack.
+- Focus follows the owner by default. It moves to the camera that sees them best.
+- The model can switch focus itself with a `focus_camera` tool, for example to look at a noise in the other room or to check the window view.
+- Safety checks always run on whichever camera currently sees the owner.
+
 Frames stay in memory. Only events and numbers are stored. A visible indicator shows when cameras are live, and one hotkey pauses all observation. This replaces the product plan's "no continuous observation by default" rule, at the owner's request.
 
 ### 5. Health module
@@ -145,6 +155,16 @@ It is built to be added to. Each health check is one small class with the same s
 | Eye strain | blink rate, unbroken screen gaze | 20-20-20 nudge |
 | Stress | brow and jaw tension over time | nudge, trend on the health page |
 | Daily rhythm | first and last time seen each day | trend only |
+| Air quality | outdoor AQI from the weather module | nudge to close windows or skip outdoor exercise |
+| Vitals (experimental) | pulse from face video, see below | trend only, never an alarm |
+
+**Vitals from the camera (rPPG).** Reading pulse from tiny colour changes in facial skin is possible on this hardware, with real limits.
+
+- **What works:** the open-source `open-rppg` toolbox runs in real time and ships a general-purpose model, FacePhys. Heart rate is usually reasonable when the owner is still, facing the camera, and well lit.
+- **What is weak:** heart-rate variability and breathing rate are rough estimates. Accuracy drops with movement, dim or flickering light, webcam compression, and darker skin tones. I found no independent benchmark of these models on ordinary webcams.
+- **Fit with the pipeline:** it needs about 30 frames per second of the face, against 5 to 8 for everything else. So it runs as short measurements of about 30 seconds, a few times per hour, only when the face is still and well lit. It does not run continuously.
+- **Known technical risk:** the toolbox runs on JAX, which has no official GPU support on Windows. The spike decides between running it on CPU in bursts, converting the model to ONNX, or falling back to the classical POS method.
+- **Trust:** the first step is a spike that compares readings against a fingertip oximeter or a smartwatch over a few days. If it is not within a few beats per minute at rest, the check stays off. Each reading carries a quality score, and poor readings are discarded. Model weight licences are checked before use.
 
 Nudges are spoken softly or shown on the pixel eye, are rate limited, and each has an off switch. The health page shows today and trends over weeks. Health data is numbers only, stored locally, and kept apart from other tables so it can be exported or wiped by itself. Later additions fit the same shape: hydration, wearable or phone health imports, medication reminders. Nothing here is medical advice or a medical device.
 
@@ -209,6 +229,51 @@ The model never sends raw motor commands. It tags a reply with a feeling, and on
 - The event log builds a routine model: usual desk hours, usual arrival times, usual moods by time of day.
 - A nightly job, run while the GPU is idle, has the LLM condense the day's events into a short memory file the owner can read and edit. JARVIS reads that file at the start of every conversation.
 
+### 9. Weather and air
+
+A weather module with air quality as a first-class signal, shown the way earth.nullschool.net shows it: a globe with wind drawn as flowing particles and a colour layer underneath.
+
+| Need | Source | Notes |
+|---|---|---|
+| Forecast, wind, rain, temperature | Open-Meteo forecast API | Free, no key |
+| AQI, PM2.5, PM10, ozone, NO2, forecast | Open-Meteo air quality API | Free, no key, built on the Copernicus CAMS model. It is a model estimate for the area, not a sensor on the street. |
+| Ground truth near home | Nearest monitoring station through an open station feed such as OpenAQ | To be verified for the owner's city during the build |
+| Satellite imagery | NASA GIBS map tiles | Open, no key: true-colour Earth, aerosol and smoke layers |
+
+- **The view:** an original WebGL globe with animated wind particles over a selectable layer: PM2.5, temperature, rain, or satellite imagery. It zooms from the whole Earth to the owner's region. The orb docks right while it is open. The first open-source version of earth.nullschool.net is a useful reference for the particle technique, and its licence is checked before any code is borrowed.
+- **Updates:** JARVIS speaks up when it matters. Examples are AQI crossing a threshold, a sharp change coming in the next few hours, or rain before a planned outing. The morning briefing includes weather and air.
+- **Health link:** AQI feeds the health module, as listed above.
+- **Privacy:** these services receive a location. JARVIS sends coordinates rounded to about 10 km, never the exact address.
+
+### 10. Security
+
+The aim is that no data leaves the machine unasked and no door is left open. No one can honestly promise zero vulnerabilities in any software. What this design can do is keep the attack surface very small, deny by default, and test those claims every phase.
+
+**What the app already does well:** the worker listens on 127.0.0.1 only, the desktop shell generates a random auth token per launch, the window runs sandboxed with context isolation, new windows are denied, and navigation is restricted.
+
+**Weaknesses found in the current code, fixed in phase 0:**
+
+- The worker skips authentication entirely when its token variable is unset. It must refuse to start without one.
+- The token is compared with a plain comparison. It moves to a constant-time comparison.
+- The page's content policy allows `unsafe-eval`. The production build removes it.
+- The worker port is fixed. It becomes random per launch.
+
+**Controls by threat:**
+
+| Threat | Control |
+|---|---|
+| Someone on the network reaches JARVIS | Nothing listens beyond 127.0.0.1. Ollama is checked to be bound to localhost too. No remote access feature exists. A test scans for open ports on every build. |
+| Data leaks out through a service | One outbound gateway with an allowlist: Spotify, Last.fm, Open-Meteo, NASA GIBS, the station feed, and pinned model downloads. Everything else is blocked and logged. No telemetry. The UI shows when anything leaves. |
+| A web page, image, or file tricks the model | Everything JARVIS reads is treated as data, never as instructions. A helper that reads the web has no access to memory, health data, files, or cameras. Content from outside can never trigger a reviewed action without the owner's approval. Because outbound traffic is allowlisted, an injected instruction has nowhere to send data. |
+| A web page shown in the app attacks the app | Pages load in a separate sandboxed view with its own session, no access to JARVIS's bridge, and all permissions denied. |
+| The PC is stolen or another program reads the files | Health data, face embeddings, and memory are encrypted at rest with a key held by Windows credential storage. Spotify and camera credentials live there too. Turning on BitLocker is recommended. No camera frames are ever written to disk. |
+| The camera is the way in | The Tapo goes on an isolated network segment or behind router rules: no internet, and only this PC may talk to it. It gets a strong unique Camera Account password. Its local video stream is unencrypted, which is why isolation matters. Freezing its firmware means no security patches, and isolation is what makes that acceptable. |
+| A poisoned dependency or model file | Dependencies are pinned with hashes. Audits run in the checks. Model files are verified against known checksums. moodmusic is pinned to a commit. |
+| The agent itself does damage | Allowlisted typed tools, the review gate for destructive or outward actions, Codex read-only by default, and an append-only activity log. Motor and alarm tools are rate limited. |
+| Secrets end up on GitHub | The repo is private, data folders are ignored, and a secret scan runs before every commit. |
+
+**Verification.** Each phase ends with a security review of its changes, plus automated tests for: auth required on every endpoint, nothing listening off loopback, and outbound requests to unlisted hosts failing.
+
 ## Research angles
 
 Each one comes with a baseline and a measurement, so the result is publishable or honestly negative.
@@ -226,13 +291,14 @@ The app logs these metrics locally from the first phase, so the data exists if a
 
 | Phase | Delivers | Why here |
 |---|---|---|
-| 0. Groundwork | Python 3.12 worker, model bake-off, metrics log | Everything depends on it |
+| 0. Groundwork | Python 3.12 worker, security fixes and tests, outbound gateway, encrypted storage, model bake-off, metrics log | Everything depends on it |
 | 1. Brain and voice | Tool-calling loop, helper agents, GPU speech-to-text, Kokoro voice, speaker choice | Makes JARVIS an agent |
-| 2. Orb and pixel eye | New UI, voice-reactive orb, corner eye, shared expression state | Needs the voice stream from phase 1 |
-| 3. Eyes and mood music | Perception service built on moodmusic's vision layers, mood panels, greeting | moodmusic already works, so it is the fastest way to a live camera pipeline |
-| 4. Health module | Module shell, health page, sleep alarm, fall alert, posture, sitting, eye strain | Reuses phase 3 signals |
-| 5. Tapo head | RTSP and ONVIF source, router block, gestures, free-will engine | Extends sight to the room and gives JARVIS a body |
-| 6. Learning and evaluation | Corrections, routine model, nightly digest, experiments | Needs weeks of event data |
+| 2. Orb and pixel eye | New UI, voice-reactive orb that docks right for content, corner eye, shared expression state | Needs the voice stream from phase 1 |
+| 3. Weather and air | Data sources, wind globe, AQI alerts, briefing section | Independent of cameras, and the first real content for the docking orb |
+| 4. Eyes and mood music | Perception service built on moodmusic's vision layers, mood panels, greeting | moodmusic already works, so it is the fastest way to a live camera pipeline |
+| 5. Health module | Module shell, health page, sleep alarm, fall alert, posture, sitting, eye strain, air quality nudges, rPPG spike | Reuses phase 4 signals |
+| 6. Tapo head | Isolated network setup, RTSP and ONVIF source, camera focus switching, gestures, free-will engine | Extends sight to the room and gives JARVIS a body |
+| 7. Learning and evaluation | Corrections, routine model, nightly digest, experiments | Needs weeks of event data |
 | Later | Firmware spike, wake word, emergency contact, arm | |
 
 Each phase gets its own implementation plan and ends in something usable.
@@ -249,6 +315,9 @@ Settled by the owner: the camera is a Tapo C200 version 3.0, Spotify Premium is 
 4. **Changing the moodmusic repo.** Default: make PySide6 an optional extra there, on its feature branch.
 5. **Where the window is.** The "gaze out the window" behaviour needs the owner to save that camera position once.
 6. **Quiet hours for camera movement.** Default: 23:00 to 08:00.
+7. **Home location for weather.** Needed once, stored locally, sent out only in rounded form.
+8. **Router access.** Isolating the Tapo needs a router that supports a guest network or device rules. Default: assume it does.
+9. **A reference device for vitals.** The rPPG spike needs a fingertip oximeter or smartwatch to compare against. Default: skip the vitals check if none is available.
 
 ## Left to the builder
 
@@ -269,3 +338,7 @@ Exact thresholds and timings, the orb's shader and particle design, the tool sch
 - https://community.tp-link.com/en/smart-home/forum/topic/642062
 - https://www.tp-link.com/us/support/faq/2680/
 - https://leo.leung.xyz/wiki/Tapo_C200
+- https://github.com/KegangWangCCNU/open-rppg
+- https://github.com/JoshPola96/rppg-monitor
+- https://open-meteo.com/en/docs/air-quality-api
+- https://earth.nullschool.net
