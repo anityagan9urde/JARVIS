@@ -17,7 +17,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from . import benchmark, egress, ledger, llm, metrics, security, vault
-from .agent import loop as agent_loop, transcript
+from .agent import builtin as agent_builtin, loop as agent_loop, transcript
 from .paths import data_dir
 
 
@@ -213,6 +213,19 @@ class VisionInput(BaseModel):
 
 class CommandInput(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
+    session_id: str | None = Field(default=None, max_length=64)
+    mode: Literal["ask", "plan", "careful"] = "ask"
+
+
+class AgentTurn(BaseModel):
+    text: str = Field(min_length=1, max_length=8000)
+    session_id: str | None = Field(default=None, max_length=64)
+    mode: Literal["ask", "plan", "careful"] = "ask"
+    effort: Literal["normal", "high"] = "normal"
+
+
+class ApprovalAnswer(BaseModel):
+    approve: bool
 
 
 async def auth(x_jarvis_token: str | None = Header(default=None)) -> None:
@@ -506,21 +519,8 @@ async def command(body: CommandInput):
     if re.match(r"^(?:what(?:'s| is) next|brief me|today)$", message, re.I):
         with db_session() as connection:
             return {"reply": mission_output(connection, "briefing"), "changed": False}
-    try:
-        snapshot = state()
-        context = {
-            "goals": [g["title"] for g in snapshot["goals"] if g["status"] == "active"][:8],
-            "tasks": [t["title"] for t in snapshot["tasks"] if t["status"] == "open"][:12],
-        }
-        result = await llm.chat([
-            {"role": "system", "content": "You are JARVIS, a concise personal planning assistant. You can discuss the user's goals and tasks. You cannot claim to have performed actions. Give concrete, useful answers."},
-            {"role": "user", "content": f"Current data: {context}\n\nRequest: {message}"},
-        ], timeout=90.0)
-        answer = result.text
-        return {"reply": answer, "changed": False}
-    except llm.ModelUnavailable:
-        return {"reply": "The local model is unavailable. I can still add tasks or goals, and show today's briefing.", "changed": False}
-
+    result = await agent().turn(body.session_id, message, mode=body.mode)
+    return {**result.as_dict(), "changed": result.changed}
 
 
 def decode_data(payload: str, allowed: tuple[str, ...], max_bytes: int) -> bytes:
@@ -625,3 +625,51 @@ async def bench_run(body: BenchRun):
 def bench_summary():
     with db_session() as connection:
         return benchmark.summary(connection)
+
+
+_agent: agent_loop.Agent | None = None
+
+
+def agent() -> agent_loop.Agent:
+    """The one agent for this worker, built on first use."""
+    global _agent
+    if _agent is None:
+        import sys
+
+        _agent = agent_loop.Agent(agent_builtin.registry(sys.modules[__name__]), db_session)
+    return _agent
+
+
+@app.post("/agent/turn")
+async def agent_turn(body: AgentTurn):
+    try:
+        result = await agent().turn(body.session_id, body.text, mode=body.mode, effort=body.effort)
+    except ValueError as exc:
+        raise HTTPException(404 if "session" in str(exc).lower() else 422, str(exc)) from exc
+    return result.as_dict()
+
+
+@app.get("/agent/approvals")
+def agent_approvals():
+    return agent().pending()
+
+
+@app.post("/agent/approvals/{approval_id}")
+async def agent_answer_approval(approval_id: str, body: ApprovalAnswer):
+    try:
+        result = await agent().resume(approval_id, body.approve)
+    except agent_loop.ApprovalError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    return result.as_dict()
+
+
+@app.get("/agent/sessions")
+def agent_sessions(limit: int = 20):
+    with db_session() as connection:
+        return transcript.sessions(connection, limit=min(max(limit, 1), 200))
+
+
+@app.get("/agent/sessions/{session_id}/events")
+def agent_events(session_id: str, after: int = 0):
+    with db_session() as connection:
+        return transcript.events(connection, session_id, after=max(after, 0))

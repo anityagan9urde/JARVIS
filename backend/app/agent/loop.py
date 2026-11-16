@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 
 from .. import llm, metrics, paths, vault
-from . import context, gpu, hooks, memory, skills, transcript
+from . import context, deliberate, gpu, hooks, memory, skills, transcript
 from .tools import Registry, Tool, validate
 
 MODES = ("ask", "plan", "careful")
@@ -95,7 +95,7 @@ class Agent:
 
     async def turn(
         self, session_id: str | None, text: str, *, mode: str = "ask", tools: set[str] | None = None,
-        max_steps: int = 12, priority: int = 5, kind: str = "main", parent_id: str | None = None,
+        max_steps: int = 12, priority: int = 5, kind: str = "main", parent_id: str | None = None, effort: str = "normal",
     ) -> TurnResult:
         if mode not in MODES:
             raise ValueError(f"Unknown mode: {mode}")
@@ -114,7 +114,7 @@ class Agent:
             "session_id": session_id, "mode": mode, "tools": sorted(tools) if tools is not None else None,
             "max_steps": max(1, int(max_steps)), "priority": priority, "step": 0, "steps": [], "client_actions": [],
             "changed": False, "counts": {}, "malformed": 0, "no_tools": False, "tokens": 0, "seconds": 0.0,
-            "started": time.time(),
+            "started": time.time(), "effort": "high" if effort == "high" else "normal",
         }
         return await self._run(state, messages)
 
@@ -186,7 +186,10 @@ class Agent:
                 return self._finish(state, messages, "stopped", "The local model is unavailable right now, so I could not finish this.", save=False)
             nudge = None
             if not result.tool_calls or state["no_tools"]:
-                return self._finish(state, messages, "done", result.text)
+                answer = result.text
+                if state.get("effort") == "high":
+                    answer = await self._deliberate(state, messages, answer)
+                return self._finish(state, messages, "done", answer)
             state["step"] += 1
             self._save(state, messages, {
                 "role": "assistant", "content": result.text,
@@ -213,6 +216,20 @@ class Agent:
         state["tokens"] += result.eval_tokens
         state["seconds"] += result.seconds
         return result
+
+    async def _deliberate(self, state: dict, messages: list[dict], first: str) -> str:
+        """Draft more answers and keep the one the model judges best."""
+        async def draft(prompt, **kwargs):
+            async with gpu.slot(state["priority"]):
+                result = await self.ask(prompt, **({"model": self.model} if self.model else {}), **kwargs)
+            state["tokens"] += result.eval_tokens
+            state["seconds"] += result.seconds
+            return result
+
+        try:
+            return await deliberate.best([{"role": "system", "content": self._system(state["mode"])}, *messages], draft, first=first)
+        except llm.ModelUnavailable:
+            return first
 
     def _offered(self, state: dict) -> list[dict]:
         tiers = {"read"} if state["mode"] == "plan" else None
