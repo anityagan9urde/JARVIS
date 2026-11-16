@@ -105,7 +105,7 @@ tests/test_agent_*.py, test_models.py, test_voice.py
 - `async Agent.turn(session_id: str | None, text: str, *, mode: str = "ask", tools: set[str] | None = None, max_steps: int = 12, priority: int = 5) -> TurnResult`.
 - `async Agent.resume(approval_id: str, approve: bool) -> TurnResult`.
 - `TurnResult(status: "done" | "needs_approval" | "stopped", reply: str, session_id: str, steps: list[dict], client_actions: list[dict], changed: bool, approval: dict | None)`.
-- Modes: `ask` (review-tier tools pause for approval), `plan` (only read-tier tools are offered; the reply is a plan), `trusted` (act tools run; review tools still pause).
+- Modes: `ask` (act tools run, review-tier tools pause for approval), `plan` (only read-tier tools are offered; the reply is a plan), `careful` (act tools pause too).
 - Behaviour: unknown tool and invalid arguments return an error result to the model; read-tier calls in one step run concurrently; client-tier calls are collected into `client_actions` and answered `ok`; tool results are wrapped as data; results over 2000 characters are spilled.
 
 - [ ] Tests (scripted fake model): `test_plain_answer`, `test_single_tool_then_answer`, `test_parallel_read_tools_run_concurrently`, `test_unknown_tool_reported_to_model`, `test_invalid_arguments_reported_to_model`, `test_step_cap_stops`, `test_repeated_identical_call_stopped`, `test_malformed_tool_call_retried_then_falls_back`, `test_model_unavailable_gives_clear_reply`, `test_plan_mode_offers_only_read_tools`, `test_client_actions_collected`, `test_large_result_spilled`, `test_compaction_keeps_recent_messages`, `test_gpu_slot_orders_by_priority`, `test_transcript_records_every_step`, `test_session_continues_across_turns`.
