@@ -39,15 +39,38 @@ The task and goal commands work without Ollama.
     npm run build
     npm run check:security
     npm run test:backend
+    npm run test:frontend
+    npm run check:agent
+    npm run e2e:voice
     npm run audit:backend
     npm audit
 
 The design is in [docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.md](docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.md). The earlier product plan is in [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md).
 
+## The agent
+
+The command box talks to a local agent. It runs on `gemma4:12b` through Ollama and never calls a cloud model.
+
+- **Tools.** The agent can only use registered tools: tasks, goals, scheduled missions, long-term memory, skills, helper agents, speech, and speaker choice. Arguments are validated and repaired before a tool runs.
+- **Modes.** Ask lets it act and pauses before anything risky. Plan is read-only and returns a plan. Careful pauses before every change.
+- **Approval.** Deleting a task or forgetting a memory always waits for your Approve or Deny.
+- **Memory.** Facts you ask it to remember are sealed on disk and offered to every new conversation.
+- **Skills.** Markdown files in the `skills` folder of the data directory. Each has a `name` and `description` front matter block. The agent loads one only when it is relevant.
+- **Standing instructions.** A `JARVIS.md` file in the data directory is read at the start of every turn.
+- **Hooks.** A `hooks.json` file in the data directory can deny a tool or force approval for it:
+
+      [{"tool": "delete_*", "action": "deny", "reason": "No deleting"},
+       {"tool": "schedule_mission", "action": "review"}]
+
+  If that file is invalid, every change needs approval until it is fixed.
+- **Transcripts.** Every message, tool call and timing is recorded, sealed, per session.
+
+Voice uses two local models, downloaded on first use through the outbound gateway and checked against the checksums in `backend/model_manifest.json`: Whisper small for hearing, on the GPU when its libraries load and on the CPU otherwise, and Kokoro for speaking.
+
 ## Security model
 
 - The worker listens on 127.0.0.1 only, on a random port, and every endpoint needs the per-launch token.
-- All outbound requests from the worker go through `backend/app/egress.py`, which blocks any host that is not on its allowlist. The allowlist is empty for now, so the worker can reach only this machine.
+- All outbound requests from the worker go through `backend/app/egress.py`, which blocks any host that is not on its allowlist. The allowlist is empty, so the worker can reach only this machine. The one exception is a model download, which allows its hosts for the length of the download and verifies every file.
 - Sensitive values are sealed with AES-256-GCM by `backend/app/vault.py`. The key lives in the Windows credential store.
 - A pre-commit hook refuses commits that contain something shaped like a secret.
 - `GET /security` reports the current posture, including whether Ollama is bound to this machine only.
@@ -55,6 +78,8 @@ The design is in [docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.m
 Dependencies are pinned with hashes. To change them, edit `backend/requirements.in` and run:
 
     .\.venv312\Scripts\python.exe -m piptools compile --generate-hashes --strip-extras backend\requirements.in -o backend\requirements.txt
+
+`check:agent` runs real turns against the local model on a throwaway database. `e2e:voice` launches the built app muted and checks speaker listing, speech, and that the microphone and camera stay closed without a grant.
 
 ## Measuring
 
