@@ -228,6 +228,11 @@ class ApprovalAnswer(BaseModel):
     approve: bool
 
 
+class SpeakInput(BaseModel):
+    text: str = Field(min_length=1, max_length=4000)
+    voice: str | None = Field(default=None, max_length=40)
+
+
 async def auth(x_jarvis_token: str | None = Header(default=None)) -> None:
     if not security.token_ok(x_jarvis_token):
         raise HTTPException(401, "Unauthorized")
@@ -673,3 +678,26 @@ def agent_sessions(limit: int = 20):
 def agent_events(session_id: str, after: int = 0):
     with db_session() as connection:
         return transcript.events(connection, session_id, after=max(after, 0))
+
+
+@app.post("/speak")
+async def speak(body: SpeakInput):
+    from . import tts
+
+    try:
+        audio, rate = await asyncio.to_thread(tts.synthesize, body.text, body.voice or tts.DEFAULT_VOICE)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except tts.Unavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return {"audio_base64": base64.b64encode(audio).decode("ascii"), "sample_rate": rate}
+
+
+@app.get("/voice")
+def voice_status():
+    from . import models as model_files, speech
+
+    return {
+        "speech": speech.info(),
+        "models": {name: model_files.present(name) for name in ("whisper-small-en", "kokoro-v1")},
+    }

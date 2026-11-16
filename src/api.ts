@@ -7,6 +7,7 @@ declare global {
       grantMedia: (kind: 'audio' | 'video') => Promise<boolean>
       listCaptureSources: () => Promise<{ id: string; name: string }[]>
       captureSource: (id: string) => Promise<string>
+      e2e?: boolean
     }
   }
 }

@@ -8,6 +8,7 @@ const { pathToFileURL } = require('node:url')
 
 const ROOT = path.resolve(__dirname, '..')
 const devMode = process.argv.includes('--dev')
+const e2eVoice = process.env.JARVIS_E2E === 'voice'
 const distUrl = pathToFileURL(path.join(ROOT, 'dist') + path.sep).href
 let backendPort = 0
 const token = randomBytes(32).toString('hex')
@@ -88,6 +89,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
+      additionalArguments: e2eVoice ? ['--jarvis-e2e'] : [],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -106,6 +108,13 @@ function createWindow() {
       const result = await mainWindow.webContents.executeJavaScript("window.jarvis?.request('GET', '/health')")
       if (!result?.ok) throw new Error('Local bridge did not return a health result')
       console.log('JARVIS UI and local worker ready')
+      if (e2eVoice) {
+        // Self-test for scripts/e2e-voice.mjs: runs muted, prints one line, quits.
+        const report = await mainWindow.webContents.executeJavaScript('window.__jarvisVoiceSelfTest()')
+        console.log('E2E_RESULT ' + JSON.stringify(report))
+        quitting = true
+        app.quit()
+      }
     } catch (error) {
       dialog.showErrorBox('JARVIS UI connection failed', String(error))
     }
@@ -189,13 +198,17 @@ ipcMain.handle('jarvis:request', async (event, method, apiPath, body) => {
 })
 
 app.whenReady().then(async () => {
-  session.defaultSession.setPermissionCheckHandler((webContents, permission) => (
-    webContents === mainWindow?.webContents &&
-    permission === 'media' &&
-    Date.now() < mediaGrant.until
-  ))
+  session.defaultSession.setPermissionCheckHandler((webContents, permission, origin, details) => {
+    if (webContents !== mainWindow?.webContents) return false
+    // Choosing a speaker and reading speaker names. Neither opens the microphone or camera:
+    // capture still goes through the request handler below, which needs an explicit grant.
+    if (permission === 'speaker-selection') return true
+    if (permission === 'media' && details?.mediaType === 'audio') return true
+    return permission === 'media' && Date.now() < mediaGrant.until
+  })
   session.defaultSession.setPermissionRequestHandler((webContents, permission, callback, details) => {
     const kinds = details?.mediaTypes || []
+    if (webContents === mainWindow?.webContents && permission === 'speaker-selection') return callback(true)
     const approved = webContents === mainWindow?.webContents &&
       permission === 'media' &&
       Date.now() < mediaGrant.until &&
