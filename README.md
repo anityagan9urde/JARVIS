@@ -1,4 +1,4 @@
-﻿# JARVIS
+# JARVIS
 
 A local-first Windows command center for goals, tasks, and scheduled missions. This repository is separate from createLinkedinPosts.
 
@@ -15,17 +15,18 @@ Voice, camera, screen capture, Codex handoff, online calendars, and packaging ar
 
 ## Run in VS Code on Windows
 
-Prerequisites: Node 24, Python 3.14, and npm. Open this folder in VS Code, then run:
+Prerequisites: Node 24, Python 3.12, and npm. Open this folder in VS Code, then run:
 
     npm install
-    python -m venv .venv
-    .\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+    py -3.12 -m venv .venv312
+    .\.venv312\Scripts\python.exe -m pip install --require-hashes -r backend\requirements.txt
+    git config core.hooksPath scripts/hooks
     npm run build
     npm start
 
 For live frontend changes, run `npm run dev` instead.
 
-The Electron window starts the local Python worker. Closing the window leaves JARVIS in the tray so scheduled missions can run. Use the tray menu to quit. Data is kept under the app's user-data directory; the worker only listens on 127.0.0.1 and the desktop process supplies a temporary auth token.
+The Electron window starts the local Python worker. Closing the window leaves JARVIS in the tray so scheduled missions can run. Use the tray menu to quit. Data is kept under the app's user-data directory; the worker only listens on 127.0.0.1, on a port chosen at random each launch, and refuses to start without the temporary auth token the desktop process supplies.
 
 To add local model chat, install Ollama separately and run:
 
@@ -36,10 +37,30 @@ The task and goal commands work without Ollama.
 ## Checks
 
     npm run build
+    npm run check:security
     npm run test:backend
+    npm run audit:backend
     npm audit
 
-The full product and build sequence are in [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md).
+The design is in [docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.md](docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.md). The earlier product plan is in [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md).
+
+## Security model
+
+- The worker listens on 127.0.0.1 only, on a random port, and every endpoint needs the per-launch token.
+- All outbound requests from the worker go through `backend/app/egress.py`, which blocks any host that is not on its allowlist. The allowlist is empty for now, so the worker can reach only this machine.
+- Sensitive values are sealed with AES-256-GCM by `backend/app/vault.py`. The key lives in the Windows credential store.
+- A pre-commit hook refuses commits that contain something shaped like a secret.
+- `GET /security` reports the current posture, including whether Ollama is bound to this machine only.
+
+Dependencies are pinned with hashes. To change them, edit `backend/requirements.in` and run:
+
+    .\.venv312\Scripts\python.exe -m piptools compile --generate-hashes --strip-extras backend\requirements.in -o backend\requirements.txt
+
+## Measuring
+
+- `GET /ledger` shows GPU, CPU, and memory use against the budget. A sample is logged every 30 seconds.
+- The private benchmark holds your own tasks in the local database: `POST /bench/tasks`, `POST /bench/run`, `GET /bench/summary`.
+- `npm run bakeoff -- --models qwen3.5:9b,gemma4:12b --out docs/bakeoff/report.md` compares local models on the tool-calling cases in `backend/bakeoff_cases.json`.
 
 ## Current limits
 
