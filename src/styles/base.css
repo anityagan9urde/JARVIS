@@ -1,0 +1,193 @@
+@import '@fontsource/ibm-plex-sans/latin-300.css';
+@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-500.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+
+/* Registered so the orb's position and size can glide between the centre and the side. */
+@property --orb-x { syntax: '<percentage>'; inherits: true; initial-value: 50%; }
+@property --orb-y { syntax: '<percentage>'; inherits: true; initial-value: 44%; }
+@property --orb-size { syntax: '<length>'; inherits: true; initial-value: 360px; }
+
+:root {
+  --night: #05070b;
+  --ember: #ff9a2e;
+  --filament: #ffd79a;
+  --bone: #e9e1d2;
+  --ash: #857c6c;
+  --tide: #8fc3e0;
+  --flare: #ff4b3a;
+  --orb-level: 0;
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  background: var(--night);
+  color: var(--bone);
+  font-family: var(--sans);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1, h2, h3, p, ul, dl, dd, pre { margin: 0; }
+ul { padding: 0; list-style: none; }
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+button { cursor: pointer; text-align: left; }
+button:disabled { cursor: default; }
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--tide); outline-offset: 3px; border-radius: 2px; }
+
+::selection { background: rgba(255, 154, 46, 0.35); }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(133, 124, 108, 0.35); border-radius: 3px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+.sr-only {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap;
+}
+
+/* ---------- the orb ---------- */
+
+.orb { position: relative; width: 100%; height: 100%; --level: 0; }
+.orb canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.orb-glow {
+  position: absolute; inset: 4%;
+  background: radial-gradient(circle, rgba(255, 170, 70, calc(0.2 + var(--level) * 0.3)) 0%, rgba(255, 140, 40, 0.07) 34%, transparent 62%);
+  transform: scale(calc(1 + var(--level) * 0.18));
+}
+.orb[data-mood='listening'] .orb-glow { background: radial-gradient(circle, rgba(143, 195, 224, 0.22) 0%, rgba(143, 195, 224, 0.06) 34%, transparent 62%); }
+.orb[data-mood='alert'] .orb-glow { background: radial-gradient(circle, rgba(255, 75, 58, 0.34) 0%, rgba(255, 75, 58, 0.08) 34%, transparent 62%); }
+
+/* Without WebGL the orb is a plain glow that still follows mood and loudness. */
+.orb-fallback canvas { display: none; }
+.orb-fallback .orb-glow {
+  inset: 12%;
+  background: radial-gradient(circle, var(--filament) 0%, var(--ember) 22%, rgba(255, 140, 40, 0.18) 48%, transparent 70%);
+  transform: scale(calc(0.8 + var(--level) * 0.3));
+}
+
+/* ---------- shared pieces of every view ---------- */
+
+.caret {
+  display: inline-block; width: 0.5em; height: 1em; margin-left: 0.15em; vertical-align: text-bottom;
+  background: var(--ember); opacity: 0.8; animation: blink 1s steps(2, start) infinite;
+}
+@keyframes blink { to { visibility: hidden; } }
+
+.problem { color: var(--flare); }
+.problem button, .failed button { color: var(--bone); margin-left: 1ch; }
+
+.view { display: flex; flex-direction: column; gap: var(--view-gap, 18px); padding-bottom: 12vh; max-width: 74ch; }
+.view h2 { font-size: var(--view-title, 30px); font-weight: var(--view-title-weight, 300); letter-spacing: -0.01em; }
+.view h3 { font-size: var(--view-subtitle, 15px); font-weight: 500; color: var(--ash); margin-top: 1.2em; }
+.view-note, .empty { color: var(--ash); font-size: var(--small, 13.5px); line-height: 1.5; max-width: 62ch; }
+.view h2 + .view-note { margin-top: calc(var(--view-gap, 18px) * -0.6); }
+
+.plain-action, .editor-actions button, .row-meta button, .add-line button, .observe-actions button {
+  color: var(--filament);
+}
+.plain-action:hover, .editor-actions button:hover, .row-meta button:hover, .add-line button:hover { color: #fff; }
+button.danger, .row-meta button.danger { color: var(--ash); }
+button.danger:hover, .row-meta button.danger:hover { color: var(--flare); }
+
+/* A field is a soft pool of light that fades out to the right. No edges. */
+.add-line input, .editor input, .editor select, .editor textarea, .observe-actions select {
+  width: 100%;
+  padding: var(--field-pad, 9px 12px);
+  border-radius: 3px;
+  /* Brightest at the left where the text starts, fading away in every direction. */
+  background: radial-gradient(ellipse farthest-side at 0% 50%, rgba(233, 225, 210, 0.13) 0%, rgba(233, 225, 210, 0.05) 45%, rgba(233, 225, 210, 0) 100%);
+}
+.add-line input::placeholder, .editor input::placeholder, .editor textarea::placeholder { color: var(--ash); }
+.editor select option, .observe-actions select option { background: #10141b; }
+.editor textarea { resize: vertical; min-height: 3em; }
+
+.add-line { display: flex; gap: 2ch; align-items: center; }
+.add-line input { flex: 1; }
+
+.rows { display: flex; flex-direction: column; gap: var(--row-gap, 15px); }
+.row { display: flex; gap: var(--tick-gap, 14px); align-items: flex-start; }
+.row-body { flex: 1; min-width: 0; }
+.row-title { display: block; font-size: var(--row-title, 16.5px); line-height: 1.35; overflow-wrap: anywhere; }
+button.row-title:hover { color: #fff; }
+.row-text { color: var(--ash); font-size: var(--small, 13.5px); margin-top: 3px; max-width: 60ch; }
+.row-meta { display: flex; flex-wrap: wrap; gap: 0.2em 2ch; color: var(--ash); font-size: var(--tiny, 12.5px); margin-top: 3px; }
+.row-meta .priority-1 { color: var(--ember); }
+.row.done .row-title { color: var(--ash); text-decoration: line-through; text-decoration-color: rgba(133, 124, 108, 0.5); }
+.row.failed .row-title { color: var(--flare); }
+
+/* The tick is a ring drawn with a gradient, so it has no edge to speak of. */
+.tick {
+  flex: none; width: var(--tick, 17px); height: var(--tick, 17px); margin-top: var(--tick-drop, 3px); border-radius: 50%;
+  background: radial-gradient(circle, transparent 42%, rgba(133, 124, 108, 0.9) 50%, rgba(133, 124, 108, 0.9) 58%, transparent 66%);
+}
+.tick:hover { background: radial-gradient(circle, rgba(255, 154, 46, 0.5) 0%, rgba(255, 154, 46, 0.5) 30%, transparent 42%, var(--filament) 50%, var(--filament) 58%, transparent 66%); }
+.tick[aria-pressed='true'] { background: radial-gradient(circle, var(--ember) 0%, var(--ember) 34%, rgba(255, 154, 46, 0.25) 46%, transparent 64%); }
+
+.progress { height: 3px; margin: 8px 0 2px; max-width: 46ch; border-radius: 2px; background: linear-gradient(90deg, rgba(133, 124, 108, 0.35), rgba(133, 124, 108, 0.05)); }
+.progress span { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--ember), var(--filament)); }
+
+.editor { display: flex; flex-direction: column; gap: 10px; padding: 2px 0 8px; }
+.editor label { display: flex; flex-direction: column; gap: 4px; color: var(--ash); font-size: var(--tiny, 12.5px); }
+.editor label input, .editor label select, .editor label textarea { color: var(--bone); font-size: var(--field, 15px); }
+.editor label.check { flex-direction: row; align-items: center; gap: 1ch; color: var(--bone); }
+.editor label.check input { width: auto; accent-color: var(--ember); }
+.editor-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16ch, 1fr)); gap: 10px 2ch; }
+.editor-actions { display: flex; gap: 3ch; font-size: var(--small, 13.5px); }
+
+.readings { display: grid; gap: var(--reading-gap, 12px); }
+.readings div { display: grid; grid-template-columns: minmax(14ch, 20ch) 1fr auto; gap: 2ch; align-items: baseline; }
+.readings dt { color: var(--ash); font-size: var(--small, 13.5px); }
+.readings dd { font-size: var(--row-title, 16.5px); font-variant-numeric: tabular-nums; }
+.trend { align-self: center; overflow: visible; }
+.trend path { fill: none; stroke: var(--ember); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; opacity: 0.85; }
+
+.output {
+  margin-top: 8px; padding: 2px 0; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-family: var(--mono); font-size: 12.5px; line-height: 1.55; color: var(--bone); max-height: 40vh; overflow: auto;
+}
+
+.observe-actions { display: flex; flex-wrap: wrap; gap: 1em 3ch; align-items: center; }
+.observe-actions select { width: auto; max-width: 44ch; }
+.capture {
+  max-width: 100%; max-height: 42vh; border-radius: 4px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 62%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 62%, transparent 100%);
+}
+.observe-answer { font-size: var(--row-title, 16.5px); line-height: 1.5; max-width: 62ch; white-space: pre-wrap; }
+
+/* ---------- the command line ---------- */
+
+.command { position: relative; display: flex; align-items: center; gap: 1.5ch; }
+.command input { flex: 1; min-width: 0; }
+.command input::placeholder { color: var(--ash); }
+.command-mic { flex: none; color: var(--ash); padding: 6px; border-radius: 50%; touch-action: none; }
+.command-mic:hover { color: var(--bone); }
+.command[data-hearing='recording'] .command-mic { color: var(--tide); animation: breathe 1.2s ease-in-out infinite; }
+.command[data-hearing='transcribing'] .command-mic { color: var(--filament); }
+@keyframes breathe { 50% { transform: scale(1.25); } }
+.command-suggestions { position: absolute; bottom: 100%; left: 0; display: flex; flex-wrap: wrap; gap: 0.3em 2.5ch; padding-bottom: 10px; font-family: var(--mono); font-size: 12.5px; }
+.command-suggestions button { color: var(--ash); }
+.command-suggestions li:first-child button, .command-suggestions button:hover { color: var(--filament); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
+}

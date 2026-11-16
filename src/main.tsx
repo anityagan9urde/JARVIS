@@ -1,12 +1,12 @@
-﻿import React from 'react'
+import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
-import './styles.css'
+import './styles/base.css'
+import './styles/flow.css'
+import './styles/engine.css'
 
 if (window.jarvis?.e2e) {
-  void import('./voiceSelfTest').then((module) => {
-    ;(window as unknown as { __jarvisVoiceSelfTest: unknown }).__jarvisVoiceSelfTest = module.voiceSelfTest
-  })
+  void import('./e2e')
 }
 
 ReactDOM.createRoot(document.getElementById('root')!).render(

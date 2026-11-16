@@ -183,6 +183,8 @@ In Age of Ultron, JARVIS appears as a warm orange-gold sphere of glowing nodes a
 
 The Engine layout doubles as the instrument panel for the research measurements.
 
+**Phase 2 status (2026-11-16).** Built and checked against screenshots of the real app: the WebGL orb with a plain-glow fallback, the Flow and Engine layouts, the docking orb, live streaming of replies and tool calls, push to talk, and the pixel eye. Two things wait for later phases: the eye follows the pointer until the perception service can give it the owner's face, and the orb's `show` targets for weather, health and cameras arrive with those modules.
+
 **The pixel eye.** When the main window is minimised or closed, JARVIS lives on as a small pixel-art box in the bottom-right corner showing a single digital eye. It is the same JARVIS in a smaller body: the orb and the eye are two renderers of one shared state.
 
 - It is a separate frameless, transparent, always-on-top Electron window, drawn on a low-resolution canvas scaled up with hard pixels.

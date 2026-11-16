@@ -21,5 +21,6 @@ function productionPolicy(): Plugin {
 export default defineConfig({
   plugins: [react(), productionPolicy()],
   base: './',
+  build: { rollupOptions: { input: { main: 'index.html', eye: 'eye.html' } } },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
 })

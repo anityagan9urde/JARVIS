@@ -1,6 +1,6 @@
 # Phase 2 Interface Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Replace the boxed dashboard with JARVIS's own interface: a voice-reactive orb, two switchable layouts (Flow and Engine), a pixel eye that lives in the corner when the window is away, and live streaming of the agent's work.
 
@@ -90,8 +90,8 @@ Columns align on whitespace. No rules, no box-drawing.
 - `POST /agent/sessions` returns `{"id": ...}`. `GET /agent/sessions/{id}/live` returns `Agent.live`.
 - Tool `show` (client tier): `view` is one of `today`, `tasks`, `goals`, `missions`, `activity`, `stats`, `observe`.
 
-- [ ] Tests: `test_stream_delivers_fragments_and_same_result`, `test_stream_collects_tool_calls`, `test_stream_parse_error_is_malformed_tool_call`, `test_live_reports_text_steps_and_phase`, `test_live_clears_when_turn_ends`, `test_live_survives_model_failure`, `test_create_session_endpoint`, `test_live_endpoint`, `test_show_tool_is_a_client_action`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: `test_stream_delivers_fragments_and_same_result`, `test_stream_collects_tool_calls`, `test_stream_parse_error_is_malformed_tool_call`, `test_live_reports_text_steps_and_phase`, `test_live_clears_when_turn_ends`, `test_live_survives_model_failure`, `test_create_session_endpoint`, `test_live_endpoint`, `test_show_tool_is_a_client_action`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 2: Presence and the conversation controller
 
@@ -102,8 +102,8 @@ Columns align on whitespace. No rules, no box-drawing.
 - `conversation.ts`: `createConversation(deps)` where `deps` supplies `createSession`, `turn`, `live`, `answer`, `now`, `schedule`. Methods: `send(text)`, `answer(approve)`, `reset()`, `subscribe`. State: `entries` (owner text, reply, steps, approval, error), `busy`, `liveText`, `queued`. A message sent while busy is queued and sent after.
 - `commands.ts`: `parse(input) -> {kind: 'say', text} | {kind: 'local', name, argument}` for `:flow`, `:engine`, `:show <view>`, `:hide`, `:approve`, `:deny`, `:new`, `:mode <ask|plan|careful>`, `:voice <on|off>`; `complete(input) -> string[]`.
 
-- [ ] Tests: priority order of `derive`; subscribe and unsubscribe; send then live updates then final entry; error entry and `busy` false after a failed turn; queued message sent once after the first finishes; approval answer replaces the pending entry; `reset` drops the session; every command parses; unknown `:word` is treated as speech; completion lists matches.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: priority order of `derive`; subscribe and unsubscribe; send then live updates then final entry; error entry and `busy` false after a failed turn; queued message sent once after the first finishes; approval answer replaces the pending entry; `reset` drops the session; every command parses; unknown `:word` is treated as speech; completion lists matches.
+- [x] Fail, implement, pass, commit.
 
 ### Task 3: The orb
 
@@ -114,8 +114,8 @@ Columns align on whitespace. No rules, no box-drawing.
 - `renderer.start(canvas, read: () => {mood, level}) -> {stop, ok}`: draws nodes and filaments with additive blending; scale and glow follow `level`; pace and colour follow `mood`. `ok` is false when WebGL2 is missing.
 - `<Orb />` subscribes to presence, sizes the canvas, pauses when hidden, and renders the CSS fallback when `ok` is false.
 
-- [ ] Tests: node and edge counts; every node within its shell radius; edges reference valid nodes, no self-links, no duplicates; same seed gives identical output.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: node and edge counts; every node within its shell radius; edges reference valid nodes, no self-links, no duplicates; same seed gives identical output.
+- [x] Fail, implement, pass, commit.
 
 ### Task 4: Flow and Engine layouts with all views
 
@@ -123,8 +123,8 @@ Columns align on whitespace. No rules, no box-drawing.
 
 Keeps every existing ability: add, edit, complete and delete tasks; add, edit, complete and delete goals; schedule, run and delete missions including Codex missions; read run output; the Observe tools; the activity log. Adds the stats view from `/ledger`.
 
-- [ ] `npm run typecheck`, `npm run build`, `npm run check:security` pass. A static test (`tests/noBoxes.test.mjs`) fails if any stylesheet contains `border:` or `border-` declarations other than `border-radius`, or `outline:` outside a `:focus-visible` rule.
-- [ ] Commit.
+- [x] `npm run typecheck`, `npm run build`, `npm run check:security` pass. A static test (`tests/noBoxes.test.mjs`) fails if any stylesheet contains `border:` or `border-` declarations other than `border-radius`, or `outline:` outside a `:focus-visible` rule.
+- [x] Commit.
 
 ### Task 5: The pixel eye
 
@@ -135,16 +135,16 @@ Keeps every existing ability: add, edit, complete and delete tasks; add, edit, c
 - `eyePlacement.place(workArea, size, margin) -> {x, y}` inside the primary work area, bottom right.
 - Main process: the eye shows when the main window is hidden or minimised and hides when it returns. It ignores the mouse and is nearly transparent when idle, and turns solid when presence is not idle, an approval waits, or the pointer is over it. A click opens the main window.
 
-- [ ] Tests: pupil clamped for extreme look values; blink 1.0 leaves no iris pixels; alert frame contains flare pixels and idle does not; corners are transparent; placement stays inside the work area for small, large and offset displays.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: pupil clamped for extreme look values; blink 1.0 leaves no iris pixels; alert frame contains flare pixels and idle does not; corners are transparent; placement stays inside the work area for small, large and offset displays.
+- [x] Fail, implement, pass, commit.
 
 ### Task 6: See it, critique it, fix it
 
 **Files:** `scripts/e2e-shots.mjs`, `docs/screens/*.png`
 
-- [ ] The script launches the built app on a throwaway data folder, seeds tasks, goals and a mission, and saves screenshots: Flow resting, Flow thinking, Flow showing tasks, Flow with an approval, Engine, and the eye in idle, thinking, speaking and alert.
-- [ ] Look at every screenshot. Fix what is wrong: overflow, weak contrast, anything boxed, anything that reads as generic. Repeat until each one holds up.
-- [ ] Run every check: backend tests, frontend tests, type check, build, security check, live agent check, voice end-to-end. Commit and open the pull request.
+- [x] The script launches the built app on a throwaway data folder, seeds tasks, goals and a mission, and saves screenshots: Flow resting, Flow thinking, Flow showing tasks, Flow with an approval, Engine, and the eye in idle, thinking, speaking and alert.
+- [x] Look at every screenshot. Fix what is wrong: overflow, weak contrast, anything boxed, anything that reads as generic. Repeat until each one holds up.
+- [x] Run every check: backend tests, frontend tests, type check, build, security check, live agent check, voice end-to-end. Commit and open the pull request.
 
 ## Out of scope
 

@@ -1,0 +1,88 @@
+/* Engine: JARVIS as services, queues and events. Dense, monospace, aligned on whitespace. */
+
+.engine {
+  height: 100%;
+  display: grid;
+  grid-template:
+    'top top' auto
+    'services services' auto
+    'stream side' minmax(0, 1fr)
+    'command command' auto / minmax(0, 1.3fr) minmax(0, 1fr);
+  gap: 1.5em 4ch;
+  padding: 1.5em 2.5ch 1.3em;
+  background: var(--night);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-ligatures: none;
+}
+
+.engine button { color: var(--filament); }
+.engine button:hover { color: #fff; }
+.engine h2, .engine h3 { font-size: 13px; font-weight: 400; color: var(--ash); margin: 0 0 0.3em; }
+.engine .dim { color: var(--ash); }
+.engine .failed { color: var(--flare); }
+
+.engine-top { grid-area: top; display: flex; flex-wrap: wrap; gap: 0 3ch; align-items: center; color: var(--ash); white-space: pre; }
+.engine-top span:nth-child(2) { color: var(--filament); font-weight: 500; }
+.engine-top .right { margin-left: auto; }
+
+/* The orb, reduced to a mark. It still swells with the voice. */
+.mark {
+  width: 1.1em; height: 1.1em; border-radius: 50%;
+  background: radial-gradient(circle, var(--filament) 0%, var(--ember) 38%, rgba(255, 154, 46, 0) 72%);
+  transform: scale(calc(1 + var(--orb-level) * 1.3));
+}
+.mark[data-mood='thinking'] { animation: breathe 0.9s ease-in-out infinite; }
+.mark[data-mood='listening'] { background: radial-gradient(circle, #fff 0%, var(--tide) 38%, rgba(143, 195, 224, 0) 72%); }
+.mark[data-mood='alert'] { background: radial-gradient(circle, #fff 0%, var(--flare) 38%, rgba(255, 75, 58, 0) 72%); animation: breathe 0.5s ease-in-out infinite; }
+
+.engine-services { grid-area: services; }
+.grid th { text-align: left; font-weight: 400; color: var(--ash); padding: 0 4ch 0 0; }
+.grid td { padding: 0 4ch 0 0; vertical-align: top; white-space: nowrap; }
+.grid td:last-child { color: var(--ash); white-space: normal; }
+.grid td:nth-child(2) { color: var(--filament); }
+.grid tr[data-state='down'] td:nth-child(2),
+.grid tr[data-state='missing'] td:nth-child(2),
+.grid tr[data-state='absent'] td:nth-child(2) { color: var(--ash); }
+.grid tr[data-state='down'] td:nth-child(2), .grid tr[data-state^='failed'] td:nth-child(2) { color: var(--flare); }
+.grid tr[data-state='approval'] td:nth-child(2) { color: var(--tide); }
+
+.engine-stream { grid-area: stream; display: flex; flex-direction: column; min-height: 0; }
+.stream { overflow-y: auto; min-height: 0; padding-right: 1ch; }
+.turn { margin-bottom: 0.9em; }
+.turn p { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 8ch; text-indent: -8ch; }
+.who { display: inline-block; width: 8ch; text-indent: 0; color: var(--ember); }
+.who.you { color: var(--tide); }
+.turn .call { color: var(--ash); }
+.turn .call .who { color: var(--ash); }
+.turn .approval { color: var(--tide); }
+.turn .approval .who { color: var(--tide); }
+
+.engine-side { grid-area: side; overflow-y: auto; min-height: 0; padding-right: 1ch; }
+.log li { color: var(--ash); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.log time { display: inline-block; width: 10ch; }
+
+.engine-command { grid-area: command; display: flex; flex-direction: column; gap: 0.4em; }
+.engine-command .command-prompt { color: var(--ember); }
+.engine-command .command { gap: 1ch; }
+.engine-command .command input { caret-color: var(--ember); }
+
+/* ---------- views inside Engine: the same content, set tight ---------- */
+
+.engine .view {
+  --view-gap: 0.7em; --view-title: 13px; --view-title-weight: 400; --view-subtitle: 13px;
+  --small: 13px; --tiny: 13px; --row-title: 13px; --row-gap: 0.25em; --field: 13px; --field-pad: 1px 1ch;
+  --tick: 1em; --tick-gap: 1ch; --tick-drop: 0.28em; --reading-gap: 0.1em;
+  max-width: none; padding-bottom: 2em;
+}
+.engine .view h2 { color: var(--ash); letter-spacing: 0; text-transform: lowercase; }
+.engine .view h3 { text-transform: lowercase; margin-top: 0.8em; }
+.engine .view h2 + .view-note { margin-top: -0.4em; }
+.engine .row-meta { margin-top: 0; }
+.engine .row { align-items: baseline; }
+.engine .row-body { display: flex; flex-wrap: wrap; gap: 0 3ch; align-items: baseline; }
+.engine .row-body > .editor { flex-basis: 100%; }
+.engine .readings dd { font-size: 13px; }
+.engine .progress { display: none; }
+.engine .output { font-size: 13px; flex-basis: 100%; }
