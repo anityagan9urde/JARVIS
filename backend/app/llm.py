@@ -11,7 +11,7 @@ import httpx
 from . import egress
 
 OLLAMA_URL = os.environ.get("JARVIS_OLLAMA_URL", "http://127.0.0.1:11434")
-DEFAULT_MODEL = os.environ.get("JARVIS_MODEL", "qwen3.5:9b")
+DEFAULT_MODEL = os.environ.get("JARVIS_MODEL", "gemma4:12b")
 
 
 class ModelUnavailable(Exception):

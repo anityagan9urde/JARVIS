@@ -61,12 +61,12 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 
 **Files:** Create `backend/requirements.in`; regenerate `backend/requirements.txt`; modify `desktop/main.cjs` (venv path), `package.json` (`test:backend`), `.gitignore`, `README.md`.
 
-- [ ] Step 1: Write `backend/requirements.in` with the current pins plus `cryptography`, `keyring`, `psutil`.
-- [ ] Step 2: `py -3.12 -m venv .venv312`, install `pip-tools`, run `pip-compile --generate-hashes backend/requirements.in -o backend/requirements.txt`.
-- [ ] Step 3: `pip install --require-hashes -r backend/requirements.txt`.
-- [ ] Step 4: Point `desktop/main.cjs`, `package.json` and the README at `.venv312`; add `.venv312/` to `.gitignore`.
-- [ ] Step 5: Run `npm run test:backend`. Expected: the existing tests pass on 3.12.
-- [ ] Step 6: Commit.
+- [x] Step 1: Write `backend/requirements.in` with the current pins plus `cryptography`, `keyring`, `psutil`.
+- [x] Step 2: `py -3.12 -m venv .venv312`, install `pip-tools`, run `pip-compile --generate-hashes backend/requirements.in -o backend/requirements.txt`.
+- [x] Step 3: `pip install --require-hashes -r backend/requirements.txt`.
+- [x] Step 4: Point `desktop/main.cjs`, `package.json` and the README at `.venv312`; add `.venv312/` to `.gitignore`.
+- [x] Step 5: Run `npm run test:backend`. Expected: the existing tests pass on 3.12.
+- [x] Step 6: Commit.
 
 ### Task 2: Authentication fails closed
 
@@ -78,11 +78,11 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 - `security.status() -> dict` with keys `token_required: True`, `ollama_loopback: bool` (false when `JARVIS_OLLAMA_URL` or `OLLAMA_HOST` names a non-loopback host).
 - `GET /security` returns `security.status()`.
 
-- [ ] Step 1: Tests: `test_require_token_rejects_missing_and_empty`, `test_token_ok_matches_only_exact`, `test_every_route_requires_token` (iterates `app.routes`, calls each without a token, asserts 401), `test_lifespan_refuses_without_token`, `test_status_flags_remote_ollama`.
-- [ ] Step 2: Run; expect failures.
-- [ ] Step 3: Implement and wire in.
-- [ ] Step 4: Run; expect pass.
-- [ ] Step 5: Commit.
+- [x] Step 1: Tests: `test_require_token_rejects_missing_and_empty`, `test_token_ok_matches_only_exact`, `test_every_route_requires_token` (iterates `app.routes`, calls each without a token, asserts 401), `test_lifespan_refuses_without_token`, `test_status_flags_remote_ollama`.
+- [x] Step 2: Run; expect failures.
+- [x] Step 3: Implement and wire in.
+- [x] Step 4: Run; expect pass.
+- [x] Step 5: Commit.
 
 ### Task 3: Outbound gateway
 
@@ -95,11 +95,11 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 - `egress.client(**kwargs) -> httpx.AsyncClient` whose request hook raises `EgressBlocked` before any connection. The hook also fires on redirects.
 - `egress.blocked_log: collections.deque` of the last 100 `(iso_time, host)` pairs.
 
-- [ ] Step 1: Tests: `test_loopback_allowed`, `test_unlisted_host_blocked_before_connect` (uses `httpx.MockTransport` that fails the test if reached), `test_allow_adds_host`, `test_redirect_to_unlisted_host_blocked`, `test_non_http_scheme_refused`, `test_only_egress_builds_clients` (scans `backend/app/*.py` and asserts the text `httpx.AsyncClient(` and `httpx.Client(` appear only in `egress.py`).
-- [ ] Step 2: Run; expect failures.
-- [ ] Step 3: Implement; switch `main.py` to `egress.client`.
-- [ ] Step 4: Run all tests; expect pass.
-- [ ] Step 5: Commit.
+- [x] Step 1: Tests: `test_loopback_allowed`, `test_unlisted_host_blocked_before_connect` (uses `httpx.MockTransport` that fails the test if reached), `test_allow_adds_host`, `test_redirect_to_unlisted_host_blocked`, `test_non_http_scheme_refused`, `test_only_egress_builds_clients` (scans `backend/app/*.py` and asserts the text `httpx.AsyncClient(` and `httpx.Client(` appear only in `egress.py`).
+- [x] Step 2: Run; expect failures.
+- [x] Step 3: Implement; switch `main.py` to `egress.client`.
+- [x] Step 4: Run all tests; expect pass.
+- [x] Step 5: Commit.
 
 ### Task 4: Vault
 
@@ -113,8 +113,8 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 - `vault.put(connection, name: str, value) -> None` and `vault.get(connection, name: str, default=None)`: JSON values sealed into table `secure_kv(name TEXT PRIMARY KEY, blob BLOB NOT NULL, updated_at TEXT NOT NULL)`, with the name as `aad`.
 - `vault.setup(connection) -> None` creates the table.
 
-- [ ] Step 1: Tests: `test_roundtrip`, `test_two_seals_differ`, `test_tampered_blob_raises`, `test_wrong_key_raises`, `test_wrong_aad_raises`, `test_kv_roundtrip_and_no_plaintext_in_db_file` (writes a marker string, closes the database, asserts the marker bytes are absent from the file), `test_swapped_rows_raise` (a blob stored under one name cannot be read under another).
-- [ ] Steps 2–5: fail, implement, pass, commit.
+- [x] Step 1: Tests: `test_roundtrip`, `test_two_seals_differ`, `test_tampered_blob_raises`, `test_wrong_key_raises`, `test_wrong_aad_raises`, `test_kv_roundtrip_and_no_plaintext_in_db_file` (writes a marker string, closes the database, asserts the marker bytes are absent from the file), `test_swapped_rows_raise` (a blob stored under one name cannot be read under another).
+- [x] Steps 2–5: fail, implement, pass, commit.
 
 ### Task 5: Metrics and hardware ledger
 
@@ -131,8 +131,8 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 - `ledger.record(connection, sample: dict) -> None` writes `gpu.vram_used_mb`, `gpu.util`, `cpu.percent`, `ram.used_mb`, `worker.cpu_percent`, `worker.rss_mb`.
 - `GET /ledger` returns `{"sample": ..., "budget": BUDGET}`. A background task samples every 30 s and prunes once a day.
 
-- [ ] Step 1: Tests: `test_record_and_series`, `test_prune_removes_old_rows`, `test_parse_nvidia_smi_line`, `test_parse_nvidia_smi_garbage_returns_none`, `test_sample_survives_missing_nvidia_smi` (injected `run` raises `FileNotFoundError`; `gpu` is `None`, CPU fields present), `test_ledger_endpoint`.
-- [ ] Steps 2–5: fail, implement, pass, commit.
+- [x] Step 1: Tests: `test_record_and_series`, `test_prune_removes_old_rows`, `test_parse_nvidia_smi_line`, `test_parse_nvidia_smi_garbage_returns_none`, `test_sample_survives_missing_nvidia_smi` (injected `run` raises `FileNotFoundError`; `gpu` is `None`, CPU fields present), `test_ledger_endpoint`.
+- [x] Steps 2–5: fail, implement, pass, commit.
 
 ### Task 6: Model client and private benchmark
 
@@ -147,8 +147,8 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 - `async benchmark.run(connection, model: str, ask=llm.chat) -> dict` returning `{"model", "tasks", "passed", "seconds", "eval_tokens", "passed_per_gpu_minute"}`; a task whose `ask` raises counts as failed.
 - Endpoints: `GET /bench/tasks`, `POST /bench/tasks`, `POST /bench/run`, `GET /bench/summary` (latest run per model).
 
-- [ ] Step 1: Tests: `test_chat_parses_tool_calls_and_string_arguments`, `test_chat_bad_arguments_become_empty`, `test_chat_raises_model_unavailable`, `test_check_contains_regex_tool`, `test_check_tool_with_arguments`, `test_add_task_rejects_bad_kind_and_bad_regex`, `test_run_scores_and_survives_failing_model`, `test_bench_endpoints`.
-- [ ] Steps 2–5: fail, implement, pass, commit.
+- [x] Step 1: Tests: `test_chat_parses_tool_calls_and_string_arguments`, `test_chat_bad_arguments_become_empty`, `test_chat_raises_model_unavailable`, `test_check_contains_regex_tool`, `test_check_tool_with_arguments`, `test_add_task_rejects_bad_kind_and_bad_regex`, `test_run_scores_and_survives_failing_model`, `test_bench_endpoints`.
+- [x] Steps 2–5: fail, implement, pass, commit.
 
 ### Task 7: Model bake-off
 
@@ -159,28 +159,28 @@ docs/bakeoff/2026-11-16.md       bake-off report (generated)
 - `scripts/bakeoff.py --models a,b --out path`: for each model records load time, tokens per second, peak VRAM, and per-case pass or fail; writes a Markdown report with a summary table and the failed cases.
 - `score(case: dict, tool_calls: list[dict]) -> bool` importable for tests. Argument comparison is case-insensitive for strings, and expected arguments are a subset.
 
-- [ ] Step 1: Tests: `test_score_exact`, `test_score_wrong_tool`, `test_score_no_tool_expected`, `test_score_argument_subset_case_insensitive`, `test_score_malformed_calls_fail`, `test_cases_file_is_valid` (every expected tool exists in the schemas; ids unique; at least 24 cases).
-- [ ] Steps 2–4: fail, implement, pass.
-- [ ] Step 5: Run the bake-off on the pulled models and commit the report.
+- [x] Step 1: Tests: `test_score_exact`, `test_score_wrong_tool`, `test_score_no_tool_expected`, `test_score_argument_subset_case_insensitive`, `test_score_malformed_calls_fail`, `test_cases_file_is_valid` (every expected tool exists in the schemas; ids unique; at least 24 cases).
+- [x] Steps 2–4: fail, implement, pass.
+- [x] Step 5: Run the bake-off on the pulled models and commit the report.
 
 ### Task 8: Shell hardening
 
 **Files:** Modify `desktop/main.cjs` (random port), `vite.config.ts` (production page policy); create `scripts/check-security.mjs`; add `check:security` to `package.json`.
 
-- [ ] Step 1: `scripts/check-security.mjs` fails when `dist/index.html` contains `unsafe-eval` or `ws://`, when `desktop/main.cjs` contains a fixed port literal for the worker, or when it lacks `'--host', '127.0.0.1'`.
-- [ ] Step 2: Run `npm run build && npm run check:security`; expect failure.
-- [ ] Step 3: `main.cjs`: get a free port by listening on port 0 on `127.0.0.1`, then start the worker on it. `vite.config.ts`: a build-only plugin rewrites the policy meta tag to drop `'unsafe-eval'` and the `ws://127.0.0.1:5173` source.
-- [ ] Step 4: Run again; expect pass. Add a Python test `test_worker_not_reachable_off_loopback` that starts the worker on `127.0.0.1` and asserts a connection to the machine's LAN address is refused (skipped when the machine has no LAN address).
-- [ ] Step 5: Commit.
+- [x] Step 1: `scripts/check-security.mjs` fails when `dist/index.html` contains `unsafe-eval` or `ws://`, when `desktop/main.cjs` contains a fixed port literal for the worker, or when it lacks `'--host', '127.0.0.1'`.
+- [x] Step 2: Run `npm run build && npm run check:security`; expect failure.
+- [x] Step 3: `main.cjs`: get a free port by listening on port 0 on `127.0.0.1`, then start the worker on it. `vite.config.ts`: a build-only plugin rewrites the policy meta tag to drop `'unsafe-eval'` and the `ws://127.0.0.1:5173` source.
+- [x] Step 4: Run again; expect pass. Add a Python test `test_worker_not_reachable_off_loopback` that starts the worker on `127.0.0.1` and asserts a connection to the machine's LAN address is refused (skipped when the machine has no LAN address).
+- [x] Step 5: Commit.
 
 ### Task 9: Secret scan hook and checks
 
 **Files:** Create `scripts/hooks/pre-commit`; modify `README.md` (checks section), `package.json` (`audit:backend`).
 
-- [ ] Step 1: The hook scans staged text for private keys, GitHub and common API token shapes, and long quoted values assigned to names containing `secret`, `token`, `password`, or `api_key`. It exits non-zero and prints the file and line.
-- [ ] Step 2: `git config core.hooksPath scripts/hooks`. Verify: staging a file with a fake GitHub token is refused; a normal commit passes.
-- [ ] Step 3: `npm audit` and `pip-audit -r backend/requirements.txt`; record results in the commit message. Fix or note anything found.
-- [ ] Step 4: Commit and push.
+- [x] Step 1: The hook scans staged text for private keys, GitHub and common API token shapes, and long quoted values assigned to names containing `secret`, `token`, `password`, or `api_key`. It exits non-zero and prints the file and line.
+- [x] Step 2: `git config core.hooksPath scripts/hooks`. Verify: staging a file with a fake GitHub token is refused; a normal commit passes.
+- [x] Step 3: `npm audit` and `pip-audit -r backend/requirements.txt`; record results in the commit message. Fix or note anything found.
+- [x] Step 4: Commit and push.
 
 ---
 

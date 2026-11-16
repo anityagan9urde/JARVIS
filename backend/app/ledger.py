@@ -11,8 +11,9 @@ import psutil
 from . import metrics
 
 # From the design: 12 GB card, CPU kept free for the owner's other work.
+# The llm figure is what gemma4:12b measured in the 2026-11-16 bake-off at an 8k context.
 BUDGET = {
-    "vram_mb": {"desktop": 1024, "llm": 8704, "speech": 1024, "perception": 512},
+    "vram_mb": {"desktop": 1024, "llm": 9216, "speech": 1024, "perception": 512},
     "cpu_percent_avg": 5.0,
 }
 

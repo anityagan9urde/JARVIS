@@ -9,7 +9,7 @@ A local-first Windows command center for goals, tasks, and scheduled missions. T
 - Scheduled one-time or daily briefings and task reviews
 - Missed missions run after the local worker starts
 - Local SQLite data and mission/event history
-- Optional Ollama chat with qwen3.5:9b when installed
+- Optional Ollama chat with gemma4:12b when installed
 
 Voice, camera, screen capture, Codex handoff, online calendars, and packaging are later milestones. Their status is shown honestly in the UI.
 
@@ -30,7 +30,7 @@ The Electron window starts the local Python worker. Closing the window leaves JA
 
 To add local model chat, install Ollama separately and run:
 
-    ollama pull qwen3.5:9b
+    ollama pull gemma4:12b
 
 The task and goal commands work without Ollama.
 

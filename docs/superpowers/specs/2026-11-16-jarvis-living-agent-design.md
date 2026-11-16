@@ -104,9 +104,17 @@ Three layers, each cheaper and faster than the one above it:
 | Vision (MMMU-Pro, reported) | 70.1 | 69.1 |
 | Other | already wired into JARVIS | audio input, said to hold long tool chains better |
 
-**Recommendation: Qwen3.5 9B as the default, with Gemma 4 12B as the challenger.** Qwen is faster, scores higher on tool use, and leaves more VRAM for speech and perception. The first build task is a bake-off of both on this PC, using JARVIS's real tool schemas and real webcam frames. The model sits behind one interface so the winner is a config value.
+**Decision after the bake-off on this PC (2026-11-16): Gemma 4 12B is the default.** The published figures above did not hold here. On 66 JARVIS tool-calling cases, measured through Ollama:
 
-**VRAM budget (12 GB):** desktop 1 GB, LLM 7.5 to 8.5 GB, speech-to-text 1 GB, perception models 0.5 GB, about 1 GB spare. Text-to-speech runs on CPU because it is small.
+| | Gemma 4 12B | Qwen3.5 9B | Qwen3.5 4B |
+|---|---|---|---|
+| Cases passed | 66 of 66 | 65 of 66 | 64 of 66 |
+| Tokens per second | 125 | 75 | 118 |
+| GPU memory used | 9.2 GB | 6.7 GB | 4.1 GB |
+
+Gemma is the most accurate and the fastest, and it costs 2.5 GB more memory. Qwen3.5 9B is the fallback if memory gets tight once speech and perception join. Qwen3.5 4B is the small-model candidate for the router. The full report and its limits are in `docs/bakeoff/2026-11-16.md`. Vision is untested until real camera frames exist in phase 4. The model sits behind one interface, so the choice is a config value.
+
+**VRAM budget (12 GB):** desktop 1 GB, LLM 9 GB, speech-to-text 1 GB, perception models 0.5 GB, about 0.5 GB spare. This is tight. Text-to-speech runs on CPU because it is small, and speech-to-text moves to CPU too if the budget is breached.
 
 **Agent loop.** Replace the regex-and-chat `/command` endpoint with a tool-calling loop. Tools are typed and allowlisted, as the existing product plan requires. First tool set: goals and tasks, missions, memory read and write, look (grab a frame from a camera), speak, set output device, music control, move camera, run Codex job, spawn helper.
 
@@ -438,7 +446,7 @@ Settled by the owner: the camera is a Tapo C200 version 3.0, Spotify Premium is 
 
 1. **When the sleep alarm is armed.** Default: manual "keep me awake" toggle plus an optional schedule.
 2. **Fall alert escalation.** Default: local loud alarm only, no outside message.
-3. **Model.** Default: Qwen3.5 9B unless the bake-off favours Gemma 4 12B.
+3. **Model.** Settled by the bake-off: Gemma 4 12B, with Qwen3.5 9B as the fallback.
 4. **Changing the moodmusic repo.** Default: make PySide6 an optional extra there, on its feature branch.
 5. **Where the window is.** The "gaze out the window" behaviour needs the owner to save that camera position once.
 6. **Quiet hours for camera movement.** Default: 23:00 to 08:00.
