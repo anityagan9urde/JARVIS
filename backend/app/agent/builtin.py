@@ -9,6 +9,7 @@ from . import context, helpers, memory, skills
 from .tools import Registry, Tool
 
 TODO_STATES = ("pending", "in_progress", "done")
+VIEWS = ("today", "tasks", "goals", "missions", "activity", "stats", "observe")
 WHEN_HINT = "An ISO date and time in the owner's local time, for example 2026-11-17T08:00."
 
 
@@ -159,6 +160,9 @@ def registry(worker) -> Registry:
         Tool("spawn_helper", "Hand a long, self-contained job to a helper agent and get its report. Use for research or multi-step work, not for one quick action.", _schema({
             "brief": {"type": "string", "description": "Everything the helper needs to know. It cannot see this conversation."},
         }, ["brief"]), "act", spawn_helper),
+        Tool("show", "Open a view in the app for the owner to look at. Use when the owner asks to see something.", _schema({
+            "view": {"type": "string", "enum": list(VIEWS)},
+        }, ["view"]), "client", None),
         Tool("speak", "Say something aloud to the owner through the chosen speaker.", _schema({"text": text}, ["text"]), "client", None),
         Tool("set_output_device", "Choose which speaker JARVIS talks through, by device name.", _schema({"device": text}, ["device"]), "client", None),
     ):
