@@ -107,6 +107,29 @@ In Age of Ultron, JARVIS appears as a warm orange-gold sphere of glowing nodes a
 - It renders on the GPU, drops to a few frames per second when the window is hidden, and has a reduced-motion setting.
 - This replaces the "practical console, not a film UI" direction in `docs/PRODUCT_PLAN.md`. That plan gets updated.
 
+**General rule: no borders, no boxes.** Nothing in the interface is outlined or put in a rectangle. This applies to both layouts below. The two layouts are a setting, switchable at any time with a hotkey. Both read the same live state, so switching loses nothing.
+
+**Layout one: Flow.** Everything merges through gradient.
+
+- Regions have no edges. Content emerges from a dark background and fades out at its margins through gradient masks and soft blur.
+- The orb is the light source. Content near it picks up its glow, and things further away dim.
+- Groups are separated by space, light, and type size, never by lines or cards.
+- Lists are rows of text with breathing room. The active row brightens; the rest recede.
+- When the orb docks right, content fades in from the left as one continuous surface.
+- The pixel eye has no frame in this layout. Its pixels thin out and dissolve at the edges.
+
+**Layout two: Engine.** A backend engineer's view of what JARVIS is: a set of services, queues, and events.
+
+- Text first, monospace, dense, and driven from the keyboard. Structure comes from column alignment and whitespace, not from lines or box-drawing characters.
+- A service table: the model, speech, perception, each camera, each helper agent, with state, queue depth, latency, and GPU memory.
+- A live event stream with structured fields: time, source, event, confidence, and the action taken.
+- Every model decision can be opened to show the exact tool call, arguments, timing, and token rate.
+- A command line at the bottom with completion and history. Everything the mouse can do has a command.
+- Numbers show as small inline trend lines. Animation is close to none.
+- The orb shrinks to a small status mark that still pulses with speech.
+
+The Engine layout doubles as the instrument panel for the research measurements.
+
 **The pixel eye.** When the main window is minimised or closed, JARVIS lives on as a small pixel-art box in the bottom-right corner showing a single digital eye. It is the same JARVIS in a smaller body: the orb and the eye are two renderers of one shared state.
 
 - It is a separate frameless, transparent, always-on-top Electron window, drawn on a low-resolution canvas scaled up with hard pixels.
@@ -266,7 +289,24 @@ A note on the manipulation concern. My searches found documented siting and cove
 - **Health link:** AQI feeds the health module, as listed above.
 - **Privacy:** these services receive a location. JARVIS sends coordinates rounded to about 10 km, never the exact address.
 
-### 10. Security
+### 10. Area feeds
+
+The owner wants eyes on their neighbourhood through public live cameras. This starts simple.
+
+**What exists, checked 2026-11-16.** I found no public live camera covering Mulund, Thane, or the Eastern Express Highway. Mumbai's traffic cameras are not published. So the module is built around sources that can be added one by one:
+
+| Source | Status | Notes |
+|---|---|---|
+| Windy Webcams | Needs a free key. Coverage near Mulund is unknown until the key is in hand. | Free tier gives low-resolution stills, links that expire after 10 minutes, and terms that restrict republishing images |
+| Public video streams the owner adds by link | Works for any public stream, including live city streams on video sites | The owner curates the list |
+| The owner's own Tapo, window view | Certain to work | The one guaranteed view of the area. It ties in with the camera's window-gazing habit. |
+
+- **First version:** a wall of still images that refresh every minute or so. Selecting one plays it live. The orb docks right while the wall is open.
+- **What JARVIS does with them:** scene-level reading only, such as rain, traffic density, and haze. A haze estimate from the window view becomes one more cross-check for the air quality consensus. No face or person analysis runs on public feeds.
+- **Hard rule:** only cameras that are published for public viewing, or that the owner owns. Directories of unsecured private cameras are never used.
+- **Security:** each feed is untrusted content. It loads through the outbound gateway, its host is added to the allowlist when the owner adds the feed, and it renders in the sandboxed view.
+
+### 11. Security
 
 The aim is that no data leaves the machine unasked and no door is left open. No one can honestly promise zero vulnerabilities in any software. What this design can do is keep the attack surface very small, deny by default, and test those claims every phase.
 
@@ -314,8 +354,8 @@ The app logs these metrics locally from the first phase, so the data exists if a
 |---|---|---|
 | 0. Groundwork | Python 3.12 worker, security fixes and tests, outbound gateway, encrypted storage, model bake-off, metrics log | Everything depends on it |
 | 1. Brain and voice | Tool-calling loop, helper agents, GPU speech-to-text, Kokoro voice, speaker choice | Makes JARVIS an agent |
-| 2. Orb and pixel eye | New UI, voice-reactive orb that docks right for content, corner eye, shared expression state | Needs the voice stream from phase 1 |
-| 3. Weather and air | Data sources, wind globe, AQI alerts, briefing section | Independent of cameras, and the first real content for the docking orb |
+| 2. Orb and pixel eye | New UI in both layouts, voice-reactive orb that docks right for content, corner eye, shared expression state | Needs the voice stream from phase 1 |
+| 3. Weather, air, and area feeds | Data sources, wind globe, air quality consensus and alerts, feed wall, briefing section | Independent of the owner's cameras, and the first real content for the docking orb |
 | 4. Eyes and mood music | Perception service built on moodmusic's vision layers, mood panels, greeting | moodmusic already works, so it is the fastest way to a live camera pipeline |
 | 5. Health module | Module shell, health page, sleep alarm, fall alert, posture, sitting, eye strain, air quality nudges, rPPG spike | Reuses phase 4 signals |
 | 6. Tapo head | Isolated network setup, RTSP and ONVIF source, camera focus switching, gestures, free-will engine | Extends sight to the room and gives JARVIS a body |
@@ -338,6 +378,8 @@ Settled by the owner: the camera is a Tapo C200 version 3.0, Spotify Premium is 
 6. **Quiet hours for camera movement.** Default: 23:00 to 08:00.
 7. **Home location for weather.** Mulund, Mumbai. Stored locally, sent out only in rounded form.
 10. **Own air sensor.** Default: build the consensus from outside sources first, and add the owner's sensor as the anchor when one is bought.
+12. **Windy Webcams key.** A free sign-up by the owner. Default: start with the Tapo window view and any stream links the owner supplies.
+13. **Default layout.** Default: Flow on launch, Engine on a hotkey.
 11. **WAQI and OpenAQ accounts.** Both need a free sign-up by the owner. WAQI's terms are non-commercial.
 8. **Router access.** Isolating the Tapo needs a router that supports a guest network or device rules. Default: assume it does.
 9. **A reference device for vitals.** The rPPG spike needs a fingertip oximeter or smartwatch to compare against. Default: skip the vitals check if none is available.
@@ -365,6 +407,8 @@ Exact thresholds and timings, the orb's shader and particle design, the tool sch
 - https://github.com/JoshPola96/rppg-monitor
 - https://open-meteo.com/en/docs/air-quality-api
 - https://earth.nullschool.net
+- https://api.windy.com/webcams/docs
+- https://account.windy.com/agreements/windy-api-webcams-terms-of-use
 - https://aqicn.org/city/india/mumbai/mulund-west/
 - https://aqicn.org/data-platform/token/
 - https://data.opencity.in/dataset/mumbai-hourly-air-quality-reports/resource/c497090e-02c3-40a8-88ba-7af93a429908
