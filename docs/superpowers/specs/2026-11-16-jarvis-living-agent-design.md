@@ -1,0 +1,271 @@
+# JARVIS living agent: design
+
+*Date: 2026-11-16. Status: draft for approval. Nothing here is built yet.*
+
+## What this is and why
+
+JARVIS today is a local task and goal console with optional text chat. The owner wants it to become a living agent on their own PC: one that watches them through cameras, speaks, plays music that fits their mood, raises alerts in rare situations, greets them when they come home, learns their habits, and carries out management tasks by itself or through helper agents. The GPU is mostly idle and should do the heavy work. The CPU must stay free for the owner's other tasks.
+
+This is about ten projects, not one. They share one brain and one perception pipeline, so they are designed together here and built in phases.
+
+## What exists today (checked 2026-11-16)
+
+| Item | State |
+|---|---|
+| Repo | Local only. No commits, no remote. Nothing was ever pushed. |
+| App | Electron + React + Vite shell, Python FastAPI worker, SQLite, tray, scheduler |
+| Model | Code expects `qwen3.5:9b`. Only `qwen3.5:4b` is installed in Ollama, so chat currently falls back to the "unavailable" reply. |
+| Speech | faster-whisper `base.en` on **CPU**. Speaking uses the browser's built-in voice. |
+| Camera | One-shot capture only, from the renderer |
+| moodmusic repo | Branch `feature/mood-music` holds a **working app with tests**: nine face states, eight song groups, Spotify and Last.fm, calibration, corrections. Python 3.12, MediaPipe, HSEmotion, PySide6. Only `app/worker.py` in the logic layers depends on Qt. The `master` branch holds documents only. |
+| Tapo camera | C200, hardware version 3.0 |
+| Spotify | Premium, confirmed by the owner |
+| Hardware | RTX 4070 SUPER 12 GB (about 1 GB in use, 8% load), Ryzen 7 7800X3D, 31 GB RAM, Kreo Owl webcam, Python 3.12 and 3.14, Node 24 |
+
+## Goals
+
+1. JARVIS is a local model on the GPU that can call tools and spawn helper agents.
+2. A new interface built around a living orb that pulses with JARVIS's voice.
+3. Mood-based music from the moodmusic design, inside JARVIS.
+4. Rare-event alerts: fall detection, and a loud retro synth alarm when the owner looks asleep.
+5. A greeting when the owner arrives home.
+6. JARVIS can choose which speaker it talks through.
+7. The Tapo camera becomes a movable eye with no Tapo cloud in the loop.
+8. It learns from the owner over time.
+9. Orchestration techniques measured well enough to publish.
+10. A dedicated health module that owns everything about the owner's wellbeing and grows over time.
+11. A small pixel-art eye in the bottom-right corner: the minimised, living form of JARVIS.
+12. The Tapo camera has body language and a personality: it shakes for no, nods for yes, and wanders on its own.
+
+## Non-goals for now
+
+- The robot arm. The tool interface is designed so an arm can be added later as one more tool family.
+- Mobile app, remote access, multi-user support.
+- Packaged installer. The moodmusic goal of a public Windows and macOS release is dropped; this is the owner's machine only. *(My call.)*
+- Medical-grade fall detection. This is a best-effort home alert, not a safety device.
+
+## Anti-goals
+
+- JARVIS eats the CPU or stutters games and other work.
+- False alarms. A siren when the owner blinks slowly, or a fall alert when they bend to pick something up, would get the feature switched off within a week.
+- Video or face images saved to disk or sent off the machine.
+- An agent that deletes files, installs software, sends messages, or spends money without review.
+- Music that jumps around on a two-second frown. This is carried over from the moodmusic design.
+
+## Architecture
+
+    cameras --> Perception service --> event bus --> Orchestrator (local LLM) --> tools / helper agents
+    (webcam,    (cheap detectors,      (symbols,     (wakes only when needed)     (tasks, music, voice,
+     Tapo)       always on, GPU)        not frames)                                camera move, Codex)
+                                            |
+                                            +--> reflexes (no LLM): sleep alarm, fall check-in, greeting, mood music
+                                            +--> UI over WebSocket: orb, status, activity
+
+Three layers, each cheaper and faster than the one above it:
+
+1. **Reflexes.** Fixed rules on detector output. They react in under a second and never wait for the LLM.
+2. **Perception.** Small models at 5 to 8 frames per second turn video into symbols such as "face present, eyes closed 40 s".
+3. **Brain.** The LLM sees symbols and short text, and looks at an actual image only when it asks for one.
+
+### 1. The brain
+
+**Model choice.** Two models fit this card. Published comparisons are secondary sources and disagree with each other.
+
+| | Qwen3.5 9B (Q6) | Gemma 4 12B (QAT Q4) |
+|---|---|---|
+| VRAM at 16k context | about 7.3 GB | about 7.8 GB |
+| Speed on a 12 GB card | faster, about 42 tok/s on a 3060 | about 32 tok/s on a 3060 |
+| Tool use (TAU2, reported) | 79.1% | 69.0% |
+| Vision (MMMU-Pro, reported) | 70.1 | 69.1 |
+| Other | already wired into JARVIS | audio input, said to hold long tool chains better |
+
+**Recommendation: Qwen3.5 9B as the default, with Gemma 4 12B as the challenger.** Qwen is faster, scores higher on tool use, and leaves more VRAM for speech and perception. The first build task is a bake-off of both on this PC, using JARVIS's real tool schemas and real webcam frames. The model sits behind one interface so the winner is a config value.
+
+**VRAM budget (12 GB):** desktop 1 GB, LLM 7.5 to 8.5 GB, speech-to-text 1 GB, perception models 0.5 GB, about 1 GB spare. Text-to-speech runs on CPU because it is small.
+
+**Agent loop.** Replace the regex-and-chat `/command` endpoint with a tool-calling loop. Tools are typed and allowlisted, as the existing product plan requires. First tool set: goals and tasks, missions, memory read and write, look (grab a frame from a camera), speak, set output device, music control, move camera, run Codex job, spawn helper.
+
+**Helper agents.** A helper is a fresh context on the same model with a narrow tool list and a written brief. It returns a short report. One GPU means helpers run one at a time, in a priority queue. Safety events jump the queue. Heavy coding work goes to the existing Codex handoff.
+
+**Permissions.** Unchanged from the product plan. Reading and drafting run unattended. Deleting files, installing software, external messages, purchases, and publishing need review.
+
+### 2. Voice and speaker choice
+
+- **Hearing:** move faster-whisper to the GPU with a larger model. Keep push-to-talk first. Wake word comes later.
+- **Speaking:** Kokoro text-to-speech in the worker. The audio stream goes to the renderer for playback. *(My call. The built-in browser voice gives no amplitude data and cannot be routed.)*
+- **Speaker selection:** the renderer lists output devices and routes JARVIS's audio with `setSinkId`. The choice is exposed to the model as a tool, so "talk through the USB speakers" works. This changes only JARVIS's own audio, not the Windows default. Spotify playback has its own device picker through Spotify Connect.
+
+### 3. The orb interface
+
+In Age of Ultron, JARVIS appears as a warm orange-gold sphere of glowing nodes and filaments. The new interface is an original WebGL version of that idea, built with three.js. No film assets are used.
+
+- The orb is the centre of the main window. Tasks, missions, and activity become panels around it.
+- JARVIS's voice goes through an audio analyser. Loudness drives the orb's size and glow, so it swells and shrinks as it speaks.
+- States have distinct motion: idle drift, listening, thinking, speaking, alert (red pulse).
+- It renders on the GPU, drops to a few frames per second when the window is hidden, and has a reduced-motion setting.
+- This replaces the "practical console, not a film UI" direction in `docs/PRODUCT_PLAN.md`. That plan gets updated.
+
+**The pixel eye.** When the main window is minimised or closed, JARVIS lives on as a small pixel-art box in the bottom-right corner showing a single digital eye. It is the same JARVIS in a smaller body: the orb and the eye are two renderers of one shared state.
+
+- It is a separate frameless, transparent, always-on-top Electron window, drawn on a low-resolution canvas scaled up with hard pixels.
+- The eye is alive. It blinks, its pupil follows where the owner's face is, it narrows while thinking, darts while reading or searching, widens on surprise, and droops when the owner has been away. It shows short pixel icons for what it is doing, such as a helper agent running or music changing.
+- When nothing needs attention it fades to nearly transparent and lets clicks pass through to whatever is underneath. It becomes solid when JARVIS speaks, an alert fires, a task needs review, or the pointer rests on it.
+- A click opens the main window. A right-click gives pause observation, mute, and quit.
+- It redraws only when its state changes or on a slow idle tick, so its cost is near zero.
+
+### 4. Perception service
+
+One Python process owns every camera. It runs on Python 3.12 because MediaPipe has no 3.14 wheels. The whole worker moves to 3.12. *(My call.)* The existing one-shot camera button asks this service for a frame, so two parts of the app never fight over the webcam.
+
+| Detector | Method | Used for |
+|---|---|---|
+| Face and blendshapes | MediaPipe Face Landmarker | eyes closed, head pose, mood input |
+| Emotion | HSEmotion on ONNX Runtime | mood music |
+| Body pose | MediaPipe Pose | falls, posture |
+| Identity | Face embedding (OpenCV SFace, Apache licence) | "this is the owner" for greetings |
+| Motion | Frame differencing | wake the other detectors only when something moves |
+
+Models run through ONNX Runtime on the GPU where a GPU build exists, at 5 to 8 frames per second. **CPU target: under 5% average.** A governor watches GPU load and foreground fullscreen apps, and lowers the frame rate or pauses non-safety detectors while the owner is gaming.
+
+Frames stay in memory. Only events and numbers are stored. A visible indicator shows when cameras are live, and one hotkey pauses all observation. This replaces the product plan's "no continuous observation by default" rule, at the owner's request.
+
+### 5. Health module
+
+Health is its own module with its own page, its own tables, and its own section in the daily briefing. Everything about the owner's body and wellbeing lives here, including the sleep alarm and fall alert below.
+
+It is built to be added to. Each health check is one small class with the same shape: it subscribes to perception events, keeps its own numbers, and may emit an observation, a gentle nudge, or an alert. Adding a check means adding one file and one settings entry. The module and the orchestrator do not change.
+
+| Check | Signal (already produced by perception or moodmusic) | Response |
+|---|---|---|
+| Fall | body pose | three-stage alert, below |
+| Asleep at desk | eyes closed, head drop | retro synth alarm, below |
+| Drowsy or tired | blink length, eyelid droop, yawns | nudge to rest, feeds mood music |
+| Posture | shoulder and head position against a calibrated baseline | nudge after sustained slouch |
+| Sitting time | continuous presence at desk | stand-up nudge |
+| Eye strain | blink rate, unbroken screen gaze | 20-20-20 nudge |
+| Stress | brow and jaw tension over time | nudge, trend on the health page |
+| Daily rhythm | first and last time seen each day | trend only |
+
+Nudges are spoken softly or shown on the pixel eye, are rate limited, and each has an off switch. The health page shows today and trends over weeks. Health data is numbers only, stored locally, and kept apart from other tables so it can be exported or wiped by itself. Later additions fit the same shape: hydration, wearable or phone health imports, medication reminders. Nothing here is medical advice or a medical device.
+
+### 6. Reflexes
+
+**Sleep alarm.** Eyes closed plus head drop for a set time (default 30 s) while in a "keep me awake" mode triggers the alarm. The alarm is synthesised live with Web Audio: detuned saw-wave arpeggio, filter sweep, rising volume. It stops when eyes open or on a hotkey. Assumption: it is armed manually or on a schedule, so it never fires when the owner goes to bed on purpose.
+
+**Fall alert.** Three stages, to keep false alarms rare:
+
+1. Pose detector sees a fast drop of the torso followed by a low, still body for 10 s.
+2. The LLM looks at a short burst of frames and confirms or rejects.
+3. JARVIS asks aloud "Are you all right?" and waits 30 s for a voice or gesture reply.
+
+No reply raises a loud alarm. Messaging an emergency contact is a later option that needs an external channel. The desk webcam sees little of the room, so this feature becomes much more useful once the Tapo camera is connected.
+
+**Arrival greeting.** A presence state machine tracks "home" and "away". Away for more than 30 minutes followed by the owner's recognised face triggers a spoken greeting and a short briefing: time away, due tasks, anything that ran. Enrollment stores face embeddings only, never photos.
+
+**Mood music.** The moodmusic app is reused, not rebuilt. JARVIS installs the `moodmusic` package from the `feature/mood-music` branch at a pinned commit and imports its logic layers: vision signals, face states, baselines, rules, tracker, song library, selector, Spotify client, and the engine.
+
+- One small change is needed in the moodmusic repo first: move PySide6 into an optional `ui` extra, so JARVIS does not install Qt. The standalone app keeps working with the extra.
+- `app/worker.py` is the only logic file tied to Qt. JARVIS replaces it with a plain thread inside the perception service that feeds the same engine.
+- The Qt widget, dashboard, wizard, and review screens are not used. Their jobs move to React panels in JARVIS, and the pixel eye shows the current state.
+- moodmusic's per-frame signals and nine states become the shared source for the health checks too. Its Sleepy, Tired, and Stressed states already exist and are already tuned to the owner's face.
+- The existing calibration baselines, corrections, and sorted song library carry over from the standalone app's data folder.
+
+### 7. The Tapo camera as a roaming eye
+
+The camera is a Tapo C200, hardware version 3.0. There is no ready-made replacement firmware for it. The realistic path has three rungs:
+
+1. **Stock firmware, local only (recommended).** Create a Camera Account once in the Tapo app. The camera then serves RTSP video on port 554 and ONVIF pan and tilt control on port 2020, both on the local network. Owners of version 3 units report this working. One reported trap is that special characters in the Camera Account password break the login. Then block the camera's internet access at the router. The Tapo cloud is out of the loop without touching firmware.
+2. **pytapo** for features ONVIF does not cover, such as presets, privacy mode, and finer motor steps. It can break after firmware updates, so updates are frozen once it works.
+3. **Real firmware replacement.** The documented serial-console root method and the Realtek RTS3903 chip notes are for hardware version 1. I found nothing confirming the chip or a root method for version 3, and OpenIPC lists no confirmed port. It means opening the case, a 3.3 V serial adapter, a flash backup, and a real chance of bricking the camera. It stays a separate research spike and is not needed for anything below.
+
+**Shared sight.** The Tapo is a second source in the perception service. The same detectors run on it, the `look` tool takes a camera name, and the fall check gains a view of the whole room. Frames stay in memory, as with the webcam.
+
+**Body language.** The camera is JARVIS's head. A fixed gesture library maps feelings to motor moves:
+
+| Feeling | Move |
+|---|---|
+| No, disagree | shake left and right |
+| Yes, agree | nod up and down |
+| Excited | quick small wiggle |
+| Curious | turn toward motion, slight tilt |
+| Thinking | slow drift upward and back |
+| Sad or sleepy | droop downward |
+| Greeting | turn to the owner, small nod |
+
+The model never sends raw motor commands. It tags a reply with a feeling, and one `express` tool plays the matching gesture on every body at once: the Tapo moves, the orb changes motion, and the pixel eye changes expression. The gesture set is small and fixed so it stays readable.
+
+**Free will.** When nothing is asked of it, a small behaviour engine decides what the camera does. It keeps a few drives that rise and fall over time: curiosity, boredom, and attention to the owner. The strongest drive picks an idle behaviour: gaze out the window, scan the room, watch the owner, or look toward new motion. Timing is randomised so it never feels scripted. On some glances it asks the model what it sees and keeps a one-line note, such as "raining outside", which JARVIS can bring up later.
+
+**Limits on the personality.** These keep it charming instead of annoying or unsafe:
+
+- Safety outranks personality. While a health alert is open, or the owner is flagged drowsy or at risk, the camera stays on the owner.
+- Wandering glances are short, and the webcam keeps covering the desk meanwhile.
+- Moves are rate limited to protect the small motors, and the C200 moves slowly, so gestures are short and low in amplitude. Real motor speed and noise are measured in a spike before the gesture library is tuned.
+- Quiet hours stop all idle movement, and one switch turns the personality off.
+
+### 8. Learning
+
+- Every correction is a label: "not how I feel", "wrong vibe", "false alarm", "I was not asleep". Labels adjust the owner's personal thresholds.
+- The event log builds a routine model: usual desk hours, usual arrival times, usual moods by time of day.
+- A nightly job, run while the GPU is idle, has the LLM condense the day's events into a short memory file the owner can read and edit. JARVIS reads that file at the start of every conversation.
+
+## Research angles
+
+Each one comes with a baseline and a measurement, so the result is publishable or honestly negative.
+
+1. **Surprise-gated wake.** The LLM sleeps until the cheap layer sees something the routine model did not predict. Baseline: a vision model polled on a fixed timer. Measure GPU-seconds per day, time to detect, and missed events.
+2. **Three-stage alert verification.** Cheap detector, then model check, then human check-in. Measure false alarms per week at each stage against staged test falls and naps.
+3. **Single-GPU agent scheduling.** One loaded model, a shared cached prompt prefix across the orchestrator and helpers, and a priority queue with safety preemption. Measure wake latency and helper throughput against loading a model per agent.
+4. **Foreground-aware governor.** Perception quality traded against the owner's other work. Measure frame-time impact in games with JARVIS on and off.
+5. **Idle-time consolidation.** Does the nightly memory digest improve answers about the owner's habits, compared with raw log retrieval?
+6. **Embodied expression on a commodity camera.** Does a drive-based idle engine plus a small gesture set on a cheap pan-tilt camera make an assistant feel more alive and easier to read? Baseline: the same assistant with a static camera. Measure gesture recognition accuracy by people who were not told the mapping, and the owner's own ratings over weeks.
+
+The app logs these metrics locally from the first phase, so the data exists if a paper is written.
+
+## Build order
+
+| Phase | Delivers | Why here |
+|---|---|---|
+| 0. Groundwork | Python 3.12 worker, model bake-off, metrics log | Everything depends on it |
+| 1. Brain and voice | Tool-calling loop, helper agents, GPU speech-to-text, Kokoro voice, speaker choice | Makes JARVIS an agent |
+| 2. Orb and pixel eye | New UI, voice-reactive orb, corner eye, shared expression state | Needs the voice stream from phase 1 |
+| 3. Eyes and mood music | Perception service built on moodmusic's vision layers, mood panels, greeting | moodmusic already works, so it is the fastest way to a live camera pipeline |
+| 4. Health module | Module shell, health page, sleep alarm, fall alert, posture, sitting, eye strain | Reuses phase 3 signals |
+| 5. Tapo head | RTSP and ONVIF source, router block, gestures, free-will engine | Extends sight to the room and gives JARVIS a body |
+| 6. Learning and evaluation | Corrections, routine model, nightly digest, experiments | Needs weeks of event data |
+| Later | Firmware spike, wake word, emergency contact, arm | |
+
+Each phase gets its own implementation plan and ends in something usable.
+
+## Assumptions to confirm
+
+These change what gets built. Each has the default the plan will use if nothing is said.
+
+Settled by the owner: the camera is a Tapo C200 version 3.0, Spotify Premium is available, and the project lives in a private GitHub repo.
+
+1. **When the sleep alarm is armed.** Default: manual "keep me awake" toggle plus an optional schedule.
+2. **Fall alert escalation.** Default: local loud alarm only, no outside message.
+3. **Model.** Default: Qwen3.5 9B unless the bake-off favours Gemma 4 12B.
+4. **Changing the moodmusic repo.** Default: make PySide6 an optional extra there, on its feature branch.
+5. **Where the window is.** The "gaze out the window" behaviour needs the owner to save that camera position once.
+6. **Quiet hours for camera movement.** Default: 23:00 to 08:00.
+
+## Left to the builder
+
+Exact thresholds and timings, the orb's shader and particle design, the tool schema details, the storage format for events and memory, the alarm's exact synth patch, and the test strategy. The reliability bar from the moodmusic design applies: a camera, model, or network failure shows a clear status and never crashes the app.
+
+## Sources
+
+- https://atomic.chat/blog/guides/best-local-llm-12gb
+- https://www.betterclaw.io/blog/gemma-4-12b-vs-qwen-3-5-9b
+- https://gemma4all.com/blog/gemma-4-vs-qwen-3-5-benchmarks
+- https://www.promptquorum.com/power-local-llm/local-vision-models-llava-ollama-2026
+- https://runaihome.com/blog/best-local-llm-12gb-vram-2026/
+- https://www.xda-developers.com/tapo-c210-camera-local-onvif-rtsp-puts-cloud-only-cameras-to-shame/
+- https://www.smartrtsp.com/guides/tapo-rtsp-onvif-model-compatibility
+- https://github.com/OpenIPC/wiki/blob/master/en/tp-link.md
+- https://github.com/nervous-inhuman/tplink-tapo-c200-re/discussions/6
+- https://github.com/anityagan9urde/moodmusic
+- https://community.tp-link.com/en/smart-home/forum/topic/642062
+- https://www.tp-link.com/us/support/faq/2680/
+- https://leo.leung.xyz/wiki/Tapo_C200
