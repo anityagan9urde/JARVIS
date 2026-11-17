@@ -15,7 +15,7 @@ test('derive follows the priority order', () => {
 
 test('presence notifies subscribers only on change', () => {
   const presence = createPresence()
-  assert.deepEqual(presence.get(), { mood: 'idle', level: 0, note: '', attention: false })
+  assert.deepEqual(presence.get(), { mood: 'idle', level: 0, note: '', attention: false, look: null })
   const seen = []
   const stop = presence.subscribe((value) => seen.push(value.mood + ':' + value.level))
   presence.set({ mood: 'thinking' })

@@ -44,6 +44,12 @@ async function shots({ mainWindow, eye }) {
   await step('flow-stats', "E.show('stats')", 1800)
   await step('flow-weather', "E.show('weather')", 14000)
   await step('flow-feeds', "E.show('feeds')", 1200)
+  await step('flow-music', "E.show('music')", 1500)
+  await step('flow-watching-off', "E.show('watching')", 1500)
+  if (process.env.JARVIS_SHOTS_WATCH) {
+    await step('flow-watching-on', "await window.jarvis.request('POST', '/perception/settings', { enabled: true, camera_index: " + Number(process.env.JARVIS_SHOTS_WATCH) + " }); E.show('watching')", 25000)
+    await run("await window.jarvis.request('POST', '/perception/settings', { enabled: false })")
+  }
   await step('flow-speaking', "E.show(null); E.presence('speaking', 0.85)")
   await step('flow-listening', "E.presence('listening', 0)")
   await step('flow-reply', "E.presence('idle', 0); await E.say('In one sentence, what should I do first today?')", 1500)

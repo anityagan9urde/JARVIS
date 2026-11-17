@@ -99,6 +99,23 @@ button:disabled { cursor: default; }
 @keyframes blink { to { visibility: hidden; } }
 
 .problem { color: var(--flare); }
+.inline-select { display: inline-flex; gap: 1ch; align-items: baseline; color: var(--ash); font-size: var(--small, 13.5px); }
+.inline-select select { color: var(--bone); padding: 2px 4px; border-radius: 3px; background: radial-gradient(ellipse farthest-side at 0% 50%, rgba(233, 225, 210, 0.12), rgba(233, 225, 210, 0)); }
+.inline-select select option { background: #10141b; }
+.watch-state { font-size: 18px; font-weight: 300; }
+.watch-state[data-live='yes'] { color: var(--tide); }
+.watch-who { font-size: var(--row-title, 16.5px); }
+.watch-mood-label { font-size: clamp(22px, 2.2vw, 32px); font-weight: 300; color: var(--filament); }
+.now-playing { display: flex; flex-direction: column; gap: 2px; }
+.now-title { font-size: clamp(20px, 2vw, 28px); font-weight: 300; overflow-wrap: anywhere; }
+.now-artist { color: var(--ash); font-size: 15px; }
+.music-controls { display: flex; gap: 3ch; font-size: 15px; }
+.music-controls button { color: var(--filament); }
+.music-controls button:hover { color: #fff; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.4em 2.4ch; font-size: var(--small, 13.5px); }
+.chips button { color: var(--ash); }
+.chips button:hover, .chips button[aria-pressed='true'] { color: var(--filament); }
+.observe-actions .plain-action[aria-pressed='true'] { color: #fff; text-decoration: underline; text-decoration-color: var(--ember); text-underline-offset: 4px; }
 .problem button, .failed button { color: var(--bone); margin-left: 1ch; }
 
 .view { display: flex; flex-direction: column; gap: var(--view-gap, 18px); padding-bottom: 12vh; max-width: 74ch; }

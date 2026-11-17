@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, desktopCapturer, session, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, desktopCapturer, session, shell, globalShortcut } = require('electron')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const net = require('node:net')
@@ -258,12 +258,21 @@ app.whenReady().then(async () => {
     createWindow()
     createTray()
     eye = createEye({ root: ROOT, devMode, distUrl, openMain, quit: () => { quitting = true; app.quit() } })
+    // Pause or resume watching from anywhere, even when JARVIS is hidden.
+    globalShortcut.register('CommandOrControl+Alt+P', () => {
+      fetch('http://127.0.0.1:' + backendPort + '/perception/toggle', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token }, body: '{}',
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => undefined)
+    })
   } catch (error) {
     dialog.showErrorBox('JARVIS could not start', String(error))
     quitting = true
     app.quit()
   }
 })
+
+app.on('will-quit', () => globalShortcut.unregisterAll())
 
 app.on('before-quit', () => {
   quitting = true

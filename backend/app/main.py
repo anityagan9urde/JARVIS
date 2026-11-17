@@ -383,7 +383,10 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         senses.cancel()
-        await asyncio.to_thread(stop_senses)
+        try:
+            await asyncio.to_thread(stop_senses)
+        except RuntimeError:
+            stop_senses()  # the thread pool is already gone when the interpreter is exiting
         for job in jobs:
             job.cancel()
         for job in jobs:
@@ -960,10 +963,20 @@ def _perception_view() -> dict:
         try:
             import psutil
 
-            state["cpu_percent"] = round(psutil.Process(state["pid"]).cpu_percent(interval=None) / (psutil.cpu_count() or 1), 2)
+            # The first reading of a process is always zero, so keep the handle between polls.
+            process = _process_handles.get(state["pid"])
+            if process is None:
+                _process_handles.clear()
+                process = _process_handles[state["pid"]] = psutil.Process(state["pid"])
+                process.cpu_percent(interval=None)
+            else:
+                state["cpu_percent"] = round(process.cpu_percent(interval=None) / (psutil.cpu_count() or 1), 2)
         except Exception:
             state["cpu_percent"] = None
     return state
+
+
+_process_handles: dict = {}
 
 
 @app.get("/perception")

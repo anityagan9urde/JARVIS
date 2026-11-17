@@ -5,7 +5,9 @@ import type { Mode } from '../conversation'
 import { describeArguments } from '../format'
 import Orb from '../orb/Orb'
 import { conversation, layout, showing, voiceOn } from '../session'
-import { useConversation, useVoiceOn, type Jarvis } from '../useJarvis'
+import { api } from '../api'
+import { perceptionState } from '../session'
+import { useConversation, usePerception, useVoiceOn, type Jarvis } from '../useJarvis'
 import { VIEW_NAMES, ViewContent } from '../views'
 import { TodayGlance } from '../views/Tasks'
 
@@ -59,6 +61,8 @@ function Talk() {
 
 export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
   const voice = useVoiceOn()
+  const watching = usePerception()
+  const live = Boolean(watching?.running && !watching.paused)
   return (
     <div className="flow" data-showing={view ? 'yes' : 'no'}>
       <header className="flow-top">
@@ -70,6 +74,10 @@ export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
         </nav>
         <div className="flow-settings">
           <button title={MODE_WORDS[mode]} onClick={() => setMode(NEXT_MODE[mode])}>{mode === 'ask' ? 'Acting' : mode === 'plan' ? 'Planning only' : 'Asking first'}</button>
+          {watching?.running && (
+            <button className={live ? 'watching-on' : ''} title="Ctrl+Alt+P pauses or resumes from anywhere"
+              onClick={() => void api.perceptionToggle().then(perceptionState.set).catch(() => undefined)}>{live ? 'Watching' : 'Not watching'}</button>
+          )}
           <button aria-pressed={voice === 'on'} onClick={() => voiceOn.set(voice === 'on' ? 'off' : 'on')}>{voice === 'on' ? 'Voice on' : 'Voice off'}</button>
           <button title="Switch to the engine layout (F2)" onClick={() => layout.set('engine')}>Engine</button>
           <time>{jarvis.clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</time>
@@ -85,6 +93,7 @@ export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
       <section className="flow-talk" aria-label="Conversation"><Talk /></section>
 
       <footer className="flow-command">
+        {jarvis.notice && <p className="flow-notice" role="status">{jarvis.notice} <button onClick={() => jarvis.setNotice('')}>Dismiss</button></p>}
         {jarvis.error && <p className="problem" role="alert">{jarvis.error} <button onClick={() => jarvis.setError('')}>Dismiss</button></p>}
         <CommandLine mode={mode} onLocal={onLocal} onError={jarvis.setError} />
       </footer>
