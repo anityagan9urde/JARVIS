@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { api } from './api'
-import { conversation, layout, onDataChanged, onNotice, showing, voiceOn } from './session'
+import { conversation, layout, onDataChanged, onNotice, showing, voiceOn, weatherReport } from './session'
 import type { AppState, Ledger, SystemStatus, VoiceStatus } from './types'
+import { speak } from './voice'
 
 const emptyState: AppState = { goals: [], tasks: [], missions: [], runs: [], events: [] }
 
@@ -12,6 +13,7 @@ export function useJarvis() {
   const [system, setSystem] = useState<SystemStatus | null>(null)
   const [ledger, setLedger] = useState<Ledger | null>(null)
   const [voice, setVoice] = useState<VoiceStatus | null>(null)
+  const weather = useSyncExternalStore(weatherReport.subscribe, weatherReport.get)
   const [error, setError] = useState('')
   const [clock, setClock] = useState(new Date())
 
@@ -29,9 +31,27 @@ export function useJarvis() {
     void api.voice().then(setVoice).catch(() => setVoice(null))
   }, [])
 
+  // Weather alerts are spoken once each, when the voice is on.
+  const refreshWeather = useCallback(() => {
+    void api.weather().then((report) => {
+      weatherReport.set(report)
+      let seen: string[] = []
+      try { seen = JSON.parse(localStorage.getItem('jarvis.seenAlerts') || '[]') } catch { seen = [] }
+      const fresh = report.alerts.filter((alert) => !seen.includes(alert.id))
+      if (fresh.length) {
+        try { localStorage.setItem('jarvis.seenAlerts', JSON.stringify([...seen, ...fresh.map((alert) => alert.id)].slice(-50))) } catch { /* storage may be unavailable */ }
+        if (voiceOn.get() === 'on' && seen.length) for (const alert of fresh) void speak(alert.text).catch(() => undefined)
+      }
+    }).catch(() => undefined)
+  }, [])
+
   useEffect(() => {
     void refresh()
     refreshSystem()
+    refreshWeather()
+    const weatherTimer = window.setInterval(refreshWeather, 5 * 60 * 1000)
+    // The worker's first refresh lands a few seconds after start; pick it up early.
+    const firstWeather = window.setTimeout(refreshWeather, 20 * 1000)
     onDataChanged(() => { void refresh() })
     const stopNotices = onNotice(setError)
     const dataTimer = window.setInterval(() => { void refresh() }, 10000)
@@ -42,8 +62,10 @@ export function useJarvis() {
       window.clearInterval(dataTimer)
       window.clearInterval(clockTimer)
       window.clearInterval(systemTimer)
+      window.clearInterval(weatherTimer)
+      window.clearTimeout(firstWeather)
     }
-  }, [refresh, refreshSystem])
+  }, [refresh, refreshSystem, refreshWeather])
 
   /** Run a change, reload, and report failure in words. Returns whether it worked. */
   const action = useCallback(async (operation: () => Promise<unknown>) => {
@@ -61,7 +83,7 @@ export function useJarvis() {
   const openTasks = useMemo(() => data.tasks.filter((task) => task.status === 'open'), [data.tasks])
   const upcoming = useMemo(() => data.missions.filter((mission) => mission.status === 'scheduled'), [data.missions])
 
-  return { data, system, ledger, voice, error, setError, clock, refresh, action, openTasks, upcoming }
+  return { data, system, ledger, voice, weather, error, setError, clock, refresh, action, openTasks, upcoming }
 }
 
 export type Jarvis = ReturnType<typeof useJarvis>

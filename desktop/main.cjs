@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, desktopCapturer, session } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, desktopCapturer, session, shell } = require('electron')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
 const net = require('node:net')
@@ -174,6 +174,20 @@ function trustedSender(event) {
 
 ipcMain.on('jarvis:presence', (event, value) => {
   if (event.sender === mainWindow?.webContents) eye?.setPresence(value)
+})
+
+ipcMain.handle('jarvis:open-external', async (event, url) => {
+  trustedSender(event)
+  // Only ordinary web links, opened in the system browser, never inside JARVIS.
+  let parsed
+  try {
+    parsed = new URL(String(url))
+  } catch {
+    throw new Error('Not a valid link')
+  }
+  if (!['http:', 'https:'].includes(parsed.protocol) || parsed.username || parsed.password) throw new Error('Only plain web links can be opened')
+  await shell.openExternal(parsed.href)
+  return true
 })
 
 ipcMain.handle('jarvis:grant-media', (event, kind) => {

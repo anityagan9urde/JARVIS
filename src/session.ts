@@ -47,6 +47,22 @@ function setting<T extends string>(key: string, fallback: T) {
 }
 
 export const layout = setting<'flow' | 'engine'>('jarvis.layout', 'flow')
+
+// The latest weather report, shared so the weather view, the resting screen and Engine agree.
+type Report = import('./types').WeatherReport
+let report: Report | null = null
+const reportListeners = new Set<Listener<Report | null>>()
+export const weatherReport = {
+  get: () => report,
+  set(next: Report) {
+    report = next
+    for (const listener of [...reportListeners]) listener(report)
+  },
+  subscribe(listener: Listener<Report | null>) {
+    reportListeners.add(listener)
+    return () => { reportListeners.delete(listener) }
+  },
+}
 export const voiceOn = setting<'on' | 'off'>('jarvis.voice', 'off')
 
 // What the interface is showing beside the orb. Null means nothing: the orb rests in the centre.

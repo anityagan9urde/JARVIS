@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AppState, Ledger, LiveState, MetricPoint, SystemStatus, VoiceStatus } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, LiveState, MetricPoint, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -9,6 +9,8 @@ declare global {
       captureSource: (id: string) => Promise<string>
       /** Tell the desktop shell what JARVIS is doing, so the corner eye can show it. */
       presence?: (value: { mood: string; level: number; attention: boolean }) => void
+      /** Open a public web page in the system browser. */
+      openExternal?: (url: string) => Promise<boolean>
       e2e?: boolean
     }
   }
@@ -39,6 +41,16 @@ export const api = {
   turn: (text: string, session_id: string, mode: AgentMode) => request<AgentResult>('POST', '/agent/turn', { text, session_id, mode }),
   live: (session_id: string) => request<LiveState>('GET', '/agent/sessions/' + session_id + '/live'),
   answerApproval: (id: string, approve: boolean) => request<AgentResult>('POST', '/agent/approvals/' + id, { approve }),
+  weather: () => request<WeatherReport>('GET', '/weather'),
+  refreshWeather: () => request<WeatherReport>('POST', '/weather/refresh', {}),
+  weatherSettings: () => request<WeatherSettings>('GET', '/weather/settings'),
+  saveWeatherSettings: (body: Partial<Omit<WeatherSettings, 'keys'>> & { keys?: Record<string, string> }) => request<WeatherSettings>('POST', '/weather/settings', body),
+  airField: () => request<AirField>('GET', '/weather/field'),
+  satellite: (layer: 'true_colour' | 'aerosol') => request<SatelliteImage>('GET', '/weather/satellite?layer=' + layer),
+  feeds: () => request<Feed[]>('GET', '/feeds'),
+  addFeed: (body: { name: string; url: string; page?: string }) => request<Feed>('POST', '/feeds', body),
+  removeFeed: (id: string) => request('DELETE', '/feeds/' + id),
+  snapshot: (id: string) => request<{ image: string; at: string }>('GET', '/feeds/' + id + '/snapshot'),
   transcribe: (audio_base64: string) => request<{ text: string }>('POST', '/transcribe', { audio_base64 }),
   vision: (question: string, image_data_url: string) => request<{ reply: string }>('POST', '/vision', { question, image_data_url }),
 }

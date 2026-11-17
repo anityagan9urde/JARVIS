@@ -28,6 +28,9 @@ function Services({ jarvis, mode }: { jarvis: Jarvis; mode: Mode }) {
     ['agent', state.busy ? state.phase : state.waiting ? 'approval' : 'idle', 'mode ' + mode + (state.tool ? '  tool ' + state.tool : '') + '  queued ' + state.queued.length],
     ['hearing', hearing, jarvis.voice?.speech.device ? 'whisper small on ' + jarvis.voice.speech.device : 'whisper small, not loaded'],
     ['voice', speaking, 'kokoro on cpu, replies spoken: ' + voice],
+    ['weather', jarvis.weather?.at ? (jarvis.weather.air_is_old ? 'stale' : 'ok') : 'waiting', jarvis.weather?.at
+      ? Object.entries(jarvis.weather.sources).map(([name, item]) => name + ' ' + (item.status === 'ok' ? (item.count ?? 'ok') : item.status)).join('  ')
+      : 'no refresh yet'],
     ['codex', system?.codex_available ? 'present' : 'absent', 'cloud, runs only from a mission'],
   ]
   return (
@@ -80,6 +83,7 @@ export default function Engine({ jarvis, view, mode, onLocal }: Props) {
         <span>gpu {gpu ? gigabytes(gpu.vram_used_mb) + '/' + gigabytes(gpu.vram_total_mb) + 'G ' + gpu.util + '%' : 'n/a'}</span>
         <span>cpu {sample ? sample.cpu_percent.toFixed(0) + '%' : 'n/a'}</span>
         <span>ram {sample ? gigabytes(sample.ram_used_mb) + '/' + gigabytes(sample.ram_total_mb) + 'G' : 'n/a'}</span>
+        <span>air {jarvis.weather?.air.india_aqi ?? 'n/a'}</span>
         <span>{mood}</span>
         <span className="right">{clockLabel(jarvis.clock.toISOString())}  F2 flow</span>
       </header>

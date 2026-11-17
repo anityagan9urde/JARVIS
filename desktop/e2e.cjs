@@ -42,6 +42,8 @@ async function shots({ mainWindow, eye }) {
   await step('flow-tasks', "E.show('tasks')")
   await step('flow-goals', "E.show('goals')")
   await step('flow-stats', "E.show('stats')", 1800)
+  await step('flow-weather', "E.show('weather')", 14000)
+  await step('flow-feeds', "E.show('feeds')", 1200)
   await step('flow-speaking', "E.show(null); E.presence('speaking', 0.85)")
   await step('flow-listening', "E.presence('listening', 0)")
   await step('flow-reply', "E.presence('idle', 0); await E.say('In one sentence, what should I do first today?')", 1500)
@@ -49,6 +51,7 @@ async function shots({ mainWindow, eye }) {
   report.approval = await run('return E.state().waiting')
   await step('engine', "await E.answer(false); E.layout('engine')", 1800)
   await step('engine-stats', "E.show('stats')", 1500)
+  await step('engine-weather', "E.show('weather')", 2500)
   await run("E.show(null); E.layout('flow')")
 
   if (eye) {

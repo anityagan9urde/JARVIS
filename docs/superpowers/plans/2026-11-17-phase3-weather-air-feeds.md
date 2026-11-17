@@ -1,6 +1,6 @@
 # Phase 3 Weather, Air and Area Feeds Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Weather and air for Mulund from several independent sources combined into one honest number, a wind and air map, alerts, and a wall of public camera feeds.
 
@@ -49,8 +49,8 @@ Without keys the consensus has one live source. The plan builds every source any
 
 **Produces:** `india_aqi(pm25) -> int` (CPCB breakpoints), `us_aqi(pm25) -> int` (EPA 2024 breakpoints), `pm25_from_us_aqi(aqi) -> float`, `india_band(aqi) -> str` (good, satisfactory, moderate, poor, very poor, severe), `dry_pm25(pm25, humidity_percent, kappa=0.62) -> float` (Crilley 2018 hygroscopic growth correction, humidity capped at 95).
 
-- [ ] Tests at every breakpoint edge, inverse round trip, band names, correction is identity at low humidity and shrinks readings at high humidity, invalid inputs raise `ValueError`.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests at every breakpoint edge, inverse round trip, band names, correction is identity at low humidity and shrinks readings at high humidity, invalid inputs raise `ValueError`.
+- [x] Fail, implement, pass, commit.
 
 ### Task 2: Consensus
 
@@ -60,8 +60,8 @@ Without keys the consensus has one live source. The plan builds every source any
 
 Rules: stale readings are listed, not used. Each controller's readings collapse to their median, so several government stations are one voice. The headline is a weighted median of the groups: own sensor 3, every other group 1. A group more than the larger of 15 micrograms or 40 percent away from the median of the others is flagged high or low.
 
-- [ ] Tests: single source; agreement; one government outlier flagged and the headline unmoved; several stations count once; own sensor outweighs; stale excluded; nothing usable gives `agreement` "none".
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: single source; agreement; one government outlier flagged and the headline unmoved; several stations count once; own sensor outweighs; stale excluded; nothing usable gives `agreement` "none".
+- [x] Fail, implement, pass, commit.
 
 ### Task 3: Sources
 
@@ -69,8 +69,8 @@ Rules: stale readings are listed, not used. Each controller's readings collapse 
 
 **Produces:** async functions, each taking a client and settings and returning readings or raising `SourceError`: `open_meteo_air`, `sensor_community`, `airgradient_public`, `waqi`, `openaq`, `own_sensor`; plus `forecast(client, lat, lon) -> dict` and `grid(client, bbox, rows, cols) -> dict`.
 
-- [ ] Tests with mock transports for each, using real response shapes recorded today; WAQI index converted; citizen and own readings humidity corrected; keyed sources raise `SourceError("no key")` without a key; coordinates in every outgoing URL are rounded.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests with mock transports for each, using real response shapes recorded today; WAQI index converted; citizen and own readings humidity corrected; keyed sources raise `SourceError("no key")` without a key; coordinates in every outgoing URL are rounded.
+- [x] Fail, implement, pass, commit.
 
 ### Task 4: The weather service
 
@@ -78,8 +78,8 @@ Rules: stale readings are listed, not used. Each controller's readings collapse 
 
 **Produces:** settings in the vault (place name, latitude, longitude, keys, own sensor address); table `air_readings`; `refresh() -> dict` running every source, storing readings, computing the consensus, adding flatline and silent-station flags from history, and raising alerts; endpoints `GET /weather`, `POST /weather/refresh`, `GET /weather/settings`, `POST /weather/settings`, `GET /weather/field`, `GET /weather/satellite`. A background loop refreshes every 30 minutes. The briefing gains a weather and air line.
 
-- [ ] Tests: settings round trip without exposing keys; refresh stores readings and survives every source failing; last good reading served with its age; flatline flag after four identical station readings; silent station flag during poor air; alert raised once when the band worsens and once for rain; field and satellite served from cache; briefing line.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: settings round trip without exposing keys; refresh stores readings and survives every source failing; last good reading served with its age; flatline flag after four identical station readings; silent station flag during poor air; alert raised once when the band worsens and once for rain; field and satellite served from cache; briefing line.
+- [x] Fail, implement, pass, commit.
 
 ### Task 5: Agent tool and views
 
@@ -87,8 +87,8 @@ Rules: stale readings are listed, not used. Each controller's readings collapse 
 
 **Produces:** tool `get_weather(what)` with `now`, `forecast`, `air_quality`; views `weather` and `feeds` added to the `show` tool and to the interface. The weather view: the headline on both scales, how far the sources agree, each source with its own reading, flags, the next 24 hours, and the settings for place, keys and own sensor. The map: satellite image, PM2.5 colour layer, wind particles, home marked.
 
-- [ ] Tests: tool answers from cached data; frontend test for the map's interpolation and particle step.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: tool answers from cached data; frontend test for the map's interpolation and particle step.
+- [x] Fail, implement, pass, commit.
 
 ### Task 6: Area feeds
 
@@ -96,14 +96,14 @@ Rules: stale readings are listed, not used. Each controller's readings collapse 
 
 **Produces:** `netguard.public_only(host)` resolves and refuses loopback, private, link-local, carrier-grade, multicast and reserved addresses; feeds stored in the vault; `POST /feeds`, `DELETE /feeds/{id}`, `GET /feeds`, `GET /feeds/{id}/snapshot` (image only, at most 4 MB, redirects checked hop by hop, at most 3).
 
-- [ ] Tests: private, loopback and IPv6 local addresses refused; a public name resolving to a private address refused; a redirect to a private address refused; non-image refused; oversize refused; deleting the last feed for a host removes it from the allowlist.
-- [ ] Fail, implement, pass, commit.
+- [x] Tests: private, loopback and IPv6 local addresses refused; a public name resolving to a private address refused; a redirect to a private address refused; non-image refused; oversize refused; deleting the last feed for a host removes it from the allowlist.
+- [x] Fail, implement, pass, commit.
 
 ### Task 7: Look at it, then ship
 
-- [ ] Screenshots of the weather view, the map and the feeds view in the real app. Fix what is wrong.
-- [ ] One live refresh against the real services. Record what each source returned.
-- [ ] Every check. Commit, push, open the pull request.
+- [x] Screenshots of the weather view, the map and the feeds view in the real app. Fix what is wrong.
+- [x] One live refresh against the real services. Record what each source returned.
+- [x] Every check. Commit, push, open the pull request.
 
 ## Out of scope
 
