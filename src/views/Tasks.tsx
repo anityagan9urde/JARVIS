@@ -91,6 +91,11 @@ export function TodayGlance({ jarvis }: { jarvis: Jarvis }) {
     <div className="glance">
       <p className="glance-date">{jarvis.clock.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })}</p>
       <h1>{greeting()}.</h1>
+      {jarvis.weather?.air.pm25 != null && (
+        <p className={'glance-air band-' + (jarvis.weather.air.band ?? '').replace(' ', '-')}>
+          Air {jarvis.weather.air.band}, AQI {jarvis.weather.air.india_aqi}{jarvis.weather.weather ? '. ' + Math.round(jarvis.weather.weather.now.temperature) + '°C outside' : ''}{jarvis.weather.air.agreement === 'single' ? ', one source' : ''}.
+        </p>
+      )}
       {focus ? (
         <>
           <p className="glance-lead">First up</p>

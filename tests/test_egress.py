@@ -37,8 +37,10 @@ class EgressTests(unittest.IsolatedAsyncioTestCase):
         for url in ("file:///c:/secrets.txt", "ftp://127.0.0.1/x", "ws://127.0.0.1/x", "not a url", ""):
             self.assertFalse(self.egress.is_allowed(url), url)
 
-    def test_phase0_allowlist_is_empty(self):
-        self.assertEqual(self._saved, set())
+    def test_allowlist_holds_only_named_hosts(self):
+        from app.weather import sources
+
+        self.assertTrue(self._saved <= set(sources.ALL_HOSTS), self._saved - set(sources.ALL_HOSTS))
 
     def test_allow_adds_host(self):
         self.assertFalse(self.egress.is_allowed("https://api.example.test/v1"))

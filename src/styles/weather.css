@@ -1,0 +1,70 @@
+/* Air, weather and area cameras. Same rules as everywhere: light and space, no boxes. */
+
+.air-headline { display: flex; align-items: center; gap: 2.4ch; --band: var(--ember); }
+.air-number {
+  font-size: clamp(64px, 7vw, 108px); font-weight: 300; line-height: 0.9; letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums; color: var(--band);
+}
+.air-band { font-size: 22px; font-weight: 300; color: var(--bone); }
+.air-band::first-letter { text-transform: uppercase; }
+.air-detail { color: var(--ash); font-size: 13.5px; margin-top: 2px; }
+.band-good { --band: #6dc48a; }
+.band-satisfactory { --band: #c6c967; }
+.band-moderate { --band: #f2b766; }
+.band-poor { --band: #f08246; }
+.band-very-poor { --band: #e5554a; }
+.band-severe { --band: #c2456e; }
+
+.air-agreement { font-size: 15px; line-height: 1.5; max-width: 62ch; }
+.air-flags { display: flex; flex-direction: column; gap: 4px; color: var(--filament); font-size: 13.5px; max-width: 62ch; }
+.air-flags li::before { content: '! '; color: var(--flare); }
+.weather-now { font-size: 15px; line-height: 1.55; max-width: 62ch; color: var(--bone); }
+
+/* Wide enough: the words on the left, the map on the right. */
+.view.weather { max-width: none; }
+@media (min-width: 1100px) {
+  .flow .view.weather { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 0.95fr); column-gap: 4ch; align-items: start; }
+  .flow .view.weather > * { grid-column: 1; }
+  .flow .view.weather > .air-map { grid-column: 2; grid-row: 1 / span 8; position: sticky; top: 0; }
+}
+
+/* The map dissolves into the dark at its edges. */
+.air-map { margin: 6px 0 0; max-width: 620px; }
+.air-map-canvas { position: relative; width: 100%; aspect-ratio: 1; }
+.air-map-canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.air-map-canvas canvas, .air-map-canvas .empty {
+  -webkit-mask-image: radial-gradient(circle at center, #000 52%, transparent 72%);
+  mask-image: radial-gradient(circle at center, #000 52%, transparent 72%);
+}
+.air-map-canvas .empty { position: absolute; inset: 0; display: grid; place-items: center; }
+.air-map figcaption { display: flex; flex-direction: column; gap: 6px; margin-top: -2%; font-size: 12.5px; color: var(--ash); }
+.air-map-layers { display: flex; flex-wrap: wrap; gap: 0.3em 2.6ch; font-size: 13.5px; }
+.air-map-layers button { color: var(--ash); }
+.air-map-layers button[aria-pressed='true'] { color: var(--filament); }
+.air-map-layers button:disabled { opacity: 0.4; }
+.air-map-credit { opacity: 0.75; }
+
+.air-sources .row-meta span:first-child { color: var(--bone); }
+
+/* Camera wall: pictures that fade at their edges into the dark. */
+.feed-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 28px 24px; }
+.feed { margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.feed img, .feed-empty {
+  width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 4px;
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 58%, transparent 100%);
+  mask-image: radial-gradient(ellipse at center, #000 58%, transparent 100%);
+}
+.feed-empty { display: grid; place-items: center; color: var(--ash); font-size: 13px; background: radial-gradient(ellipse at center, rgba(233, 225, 210, 0.06), transparent 70%); }
+.feed figcaption { display: flex; flex-direction: column; gap: 2px; }
+.feed-name { font-size: 15px; }
+.feed .problem { font-size: 12.5px; }
+
+/* In the engine layout the same content sits tight. */
+.engine .air-number { font-size: 40px; }
+.engine .air-band { font-size: 13px; }
+.engine .air-map { max-width: 360px; }
+.engine .feed-wall { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 1em 2ch; }
+
+.weather .readings dd { white-space: nowrap; }
+.weather .readings div { grid-template-columns: minmax(12ch, 18ch) auto 1fr; }
+.weather .readings .trend { justify-self: end; }

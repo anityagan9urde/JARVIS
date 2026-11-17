@@ -73,6 +73,21 @@ When the window is hidden or minimised, a small pixel eye sits in the bottom-rig
 
 Screenshots are in [docs/screens](docs/screens). `npm run e2e:shots` retakes them from the real app.
 
+## Air, weather and area cameras
+
+The Air view gives one honest air-quality number for home, on both the Indian and the US scale, with every source shown beside it.
+
+- **Sources.** The Copernicus CAMS model works with no setup. Add a free [WAQI token](https://aqicn.org/data-platform/token/) for the government stations, and an [OpenAQ key](https://explore.openaq.org/) for more. Citizen sensors from Sensor.Community and AirGradient are included when any report within 15 km. On 2026-11-17 none did near Mulund.
+- **Your own sensor.** An AirGradient monitor on the home network can be added by its address. It counts three times as much as any other source.
+- **How the number is made.** Readings are compared as PM2.5. Sources are grouped by who runs them, so several government stations count as one voice. The headline is a weighted median, so one source far off the others cannot drag it. A source that departs from the rest, stops changing, or goes quiet while the air is bad is flagged.
+- **The map.** NASA's satellite picture of the region, the CAMS air layer or NASA's aerosol layer, and the wind drawn as moving light.
+- **Alerts.** JARVIS raises an alert when the air worsens to moderate or above, and when rain is likely within three hours. With voice on, it says them aloud.
+- **Privacy.** Services receive coordinates rounded to about 10 km. The AirGradient map is downloaded whole and filtered here, so it receives no location. Keys are stored encrypted and never shown again.
+
+The Cameras view is a wall of public camera pictures, refreshed once a minute. Add a camera by the link to its still picture. Links that point at this computer or the home network are refused, including through redirects.
+
+`scripts/live-weather-check.py` runs one real refresh of every source on a throwaway database.
+
 ## The agent
 
 The command box talks to a local agent. It runs on `gemma4:12b` through Ollama and never calls a cloud model.

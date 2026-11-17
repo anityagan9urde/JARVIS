@@ -80,6 +80,10 @@ async def main() -> int:
     helper = await turn("helper", "Use a helper agent to count my open tasks and report the number.")
     expect(any(step["tool"] == "spawn_helper" and step["ok"] for step in helper.steps), "a helper should run")
 
+    air = await turn("air quality", "How is the air outside right now? Is it okay to go for a run?")
+    expect(any(step["tool"] == "get_weather" and step["ok"] for step in air.steps), "the air question should use get_weather")
+    expect("aqi" in air.reply.lower() or "pm2.5" in air.reply.lower() or "air" in air.reply.lower(), "the reply should talk about the air")
+
     hard = await turn("high effort", "In one sentence: why does a small model with verification sometimes beat a larger one?", effort="high")
     expect(bool(hard.reply), "high effort should return an answer")
 

@@ -103,3 +103,45 @@ export type VoiceStatus = {
   speech: { device: string | null; model: string; loaded: boolean }
   models: Record<string, string>
 }
+
+export type AirGroup = { controller: string; pm25: number; sources: { source: string; label: string; pm25: number; distance_km: number | null; note: string }[] }
+
+export type Air = {
+  pm25: number | null
+  india_aqi: number | null
+  us_aqi: number | null
+  band: string | null
+  spread: [number, number] | null
+  agreement: 'agree' | 'disagree' | 'single' | 'none'
+  groups: AirGroup[]
+  flags: { source: string; kind: string; detail: string }[]
+  used: number
+  stale: { source: string; label: string; pm25: number; at: string }[]
+}
+
+export type WeatherHour = { at: string; temperature: number; rain_chance: number; rain_mm: number; humidity: number; wind: number; pm25: number | null }
+
+export type WeatherReport = {
+  at: string | null
+  place: string
+  air: Air
+  air_at: string | null
+  air_is_old: boolean
+  weather: {
+    at: string
+    now: { temperature: number; feels_like: number; humidity: number; rain_mm: number; code: number; cloud: number; wind: number; wind_from: number; gusts: number; visibility_m: number }
+    hours: WeatherHour[]
+  } | null
+  weather_is_old: boolean
+  sources: Record<string, { status: string; count?: number; detail?: string }>
+  alerts: { id: string; created_at: string; kind: string; text: string }[]
+  age_minutes: number | null
+}
+
+export type WeatherSettings = { name: string; lat: number; lon: number; own_sensor: string; keys: Record<string, boolean> }
+
+export type AirField = { rows: number; cols: number; bbox: number[]; u: number[]; v: number[]; pm25: (number | null)[]; at: string }
+
+export type SatelliteImage = { layer: string; date: string; bbox: number[]; source: string; image: string }
+
+export type Feed = { id: string; name: string; url: string; page: string | null; host: string; added: string }
