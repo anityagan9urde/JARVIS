@@ -1,0 +1,446 @@
+"""The health module: routes perception to the checks and decides what reaches the owner.
+
+It applies each check's switch, cooldowns, one nudge per five minutes at most, and presence.
+It runs the sleep alarm and the fall stages, records numbers each minute, and keeps
+its data in its own tables. Nothing here is medical advice or a medical device.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import threading
+import time
+import uuid
+from datetime import date, datetime, timedelta
+from statistics import mean
+from typing import Callable
+
+from .. import vault
+from . import rppg, store
+from .base import Signal
+from .checks import default_checks
+
+log = logging.getLogger(__name__)
+
+SETTINGS_KEY = "health.settings"
+NUDGE_GAP_S = 300.0
+PRESENT_TIMEOUT_S = 15.0
+QUIET_AFTER_STOP_S = 300.0
+FALL_ASK_S = 30.0
+MINUTE_S = 60.0
+AIR_RECHECK_S = 600.0
+PULSE_RANGE = (40.0, 180.0)
+FINE = re.compile(r"\b(ok|okay|fine|yes|yeah|yep|alright|all right|i'?m good|not hurt)\b", re.IGNORECASE)
+
+
+def _default_settings() -> dict:
+    return {"checks": {}, "keep_awake": False, "schedule": None, "posture_baseline": None}
+
+
+def _minutes(clock: str) -> int:
+    hours, minutes = clock.split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+class HealthModule:
+    def __init__(self, connect, clock: Callable[[], float] = time.time, confirm_fall: Callable[[], bool | None] | None = None,
+                 measure_pulse: Callable[[float], None] | None = None, run: Callable[[Callable[[], None]], None] | None = None,
+                 checks: list | None = None):
+        self.connect = connect
+        self.clock = clock
+        self.confirm_fall = confirm_fall
+        self.measure_pulse = measure_pulse
+        self.run = run or (lambda work: threading.Thread(target=work, name="health-fall", daemon=True).start())
+        self.checks = {check.name: check for check in (checks or default_checks())}
+        self._lock = threading.RLock()
+        self._nudges: list[dict] = []
+        self.alarm: dict | None = None
+        self.fall: dict | None = None
+        self.pulse: dict | None = None
+        self.pulse_note = ""
+        self._quiet_until = 0.0
+        self._present = False
+        self._last_body: float | None = None
+        self._last_face: float | None = None
+        self._aqi: float | None = None
+        self._air_checked = 0.0
+        self._minute = self._new_minute(clock())
+        self._settings = _default_settings()
+        self._last_nudge = 0.0
+        self._loaded = False
+
+    def _load(self) -> None:
+        """Read settings and past nudges on first use: the worker builds its tables after this object exists."""
+        if self._loaded:
+            return
+        with self._lock:
+            if self._loaded:
+                return
+            with self.connect() as connection:
+                store.setup(connection)
+                self._settings = {**_default_settings(), **(vault.get(connection, SETTINGS_KEY) or {})}
+                last = store.last_nudges(connection)
+            for name, at in last.items():
+                if name in self.checks:
+                    self.checks[name].next_at = at + self.checks[name].cooldown_s
+            self._last_nudge = max(last.values(), default=0.0)
+            self._loaded = True
+            self._apply_settings()
+
+    # ------------------------------------------------------------ settings
+
+    def settings(self) -> dict:
+        self._load()
+        with self._lock:
+            return {**self._settings, "checks": dict(self._settings["checks"])}
+
+    def save_settings(self, connection, changes: dict) -> dict:
+        self._load()
+        with self._lock:
+            merged = {**self._settings}
+            if "checks" in changes:
+                merged["checks"] = {**self._settings["checks"], **{key: bool(value) for key, value in changes["checks"].items() if key in self.checks}}
+            for key in ("keep_awake", "schedule", "posture_baseline"):
+                if key in changes:
+                    merged[key] = changes[key]
+            if merged["schedule"]:
+                _minutes(merged["schedule"]["start"]), _minutes(merged["schedule"]["end"])  # raises on a bad time
+            self._settings = merged
+            vault.put(connection, SETTINGS_KEY, merged)
+            self._apply_settings()
+            return self.settings()
+
+    def _apply_settings(self) -> None:
+        posture = self.checks.get("posture")
+        if posture is not None:
+            posture.baseline = self._settings.get("posture_baseline")
+        self._arm(self.clock())
+
+    def on(self, name: str) -> bool:
+        self._load()
+        check = self.checks[name]
+        return bool(self._settings["checks"].get(name, check.default_on))
+
+    def armed(self, now: float | None = None) -> bool:
+        self._load()
+        if self._settings.get("keep_awake"):
+            return True
+        schedule = self._settings.get("schedule")
+        if not schedule:
+            return False
+        local = time.localtime(self.clock() if now is None else now)
+        minute = local.tm_hour * 60 + local.tm_min
+        start, end = _minutes(schedule["start"]), _minutes(schedule["end"])
+        return start <= minute < end if start <= end else (minute >= start or minute < end)
+
+    def _arm(self, now: float) -> None:
+        asleep = self.checks.get("asleep")
+        if asleep is None:
+            return
+        asleep.armed = self.armed(now) and self.on("asleep")
+        if not asleep.armed and self.alarm and self.alarm["reason"] == "asleep":
+            self._end_alarm(now, "Keep me awake was switched off.")
+
+    # ------------------------------------------------------------ input
+
+    def on_perception(self, kind: str, event: dict) -> None:
+        self._load()
+        now = self.clock()
+        with self._lock:
+            if kind == "body":
+                self._last_body = now
+                if event.get("face"):
+                    self._last_face = now
+                    self._present = True
+                    if self.fall and self.fall["stage"] in ("confirming", "asking"):
+                        self._resolve_fall(now, "You came back into view.")
+                    self._sample(event)
+                for check in self._enabled():
+                    for signal in check.body(event, now):
+                        self._signal(check.name, signal, now)
+            elif kind == "pose":
+                for check in self._enabled():
+                    for signal in check.pose(event, now):
+                        self._signal(check.name, signal, now)
+                posture = self.checks.get("posture")
+                if posture is not None and posture.share is not None and event.get("visible"):
+                    self._minute["posture"].append(posture.share)
+            elif kind == "mood":
+                state = (event.get("view") or {}).get("state")
+                if state:
+                    for check in self._enabled():
+                        check.mood(state, now)
+            elif kind == "vitals":
+                self._pulse(event, now)
+            elif kind in ("stopped",) or (kind == "status" and event.get("camera") in ("off", "paused", "unavailable")):
+                self._absent(now)
+
+    def on_air(self, aqi: float | None) -> None:
+        self._load()
+        now = self.clock()
+        with self._lock:
+            self._aqi = aqi
+            self._air_checked = now
+            if "air" in self.checks and self.on("air"):
+                for signal in self.checks["air"].air(aqi, now):
+                    self._signal("air", signal, now)
+
+    def tick(self) -> None:
+        """Called every few seconds: presence timeout, schedule, fall timeout, minute records, air."""
+        self._load()
+        now = self.clock()
+        with self._lock:
+            if self._present and (self._last_face is None or now - self._last_face > PRESENT_TIMEOUT_S):
+                self._absent(now)
+            self._arm(now)
+            if self.fall and self.fall["stage"] == "asking" and now >= self.fall["until"]:
+                self.fall = {**self.fall, "stage": "alarm"}
+                self._raise_alarm("fall", "No answer after a possible fall.", now)
+            if now - self._minute["start"] >= MINUTE_S:
+                self._flush_minute(now)
+            if self._aqi is not None and now - self._air_checked >= AIR_RECHECK_S:
+                self.on_air(self._aqi)
+
+    def _enabled(self):
+        return [check for check in self.checks.values() if self.on(check.name)]
+
+    def _absent(self, now: float) -> None:
+        if not self._present:
+            return
+        self._present = False
+        for check in self.checks.values():
+            check.absent(now)
+
+    # ------------------------------------------------------------ signals
+
+    def _signal(self, name: str, signal: Signal, now: float) -> None:
+        self._load()
+        check = self.checks[name]
+        if signal.kind == "nudge":
+            if not self._present:
+                check.deferred(now, 0.0)
+            elif self.alarm or self.fall:
+                check.deferred(now, 60.0)
+            elif now - self._last_nudge < NUDGE_GAP_S:
+                check.deferred(now, max(30.0, NUDGE_GAP_S - (now - self._last_nudge)))
+            else:
+                self._last_nudge = now
+                with self.connect() as connection:
+                    nudge_id = store.event(connection, name, "nudge", signal.text, now)
+                self._nudges.append({"id": nudge_id, "check": name, "text": signal.text, "at": now})
+        elif signal.kind == "alarm":
+            if now >= self._quiet_until:
+                self._raise_alarm(name, signal.text, now)
+        elif signal.kind == "alarm_clear":
+            if self.alarm and self.alarm["reason"] == name:
+                self._end_alarm(now, signal.text)
+        elif signal.kind == "fall":
+            if self.fall is None:
+                self.fall = {"id": uuid.uuid4().hex, "stage": "confirming", "since": now, "detail": signal.text}
+                with self.connect() as connection:
+                    store.event(connection, "fall", "alert", "Possible fall: " + signal.text, now)
+                self.run(self._confirm)
+        elif signal.kind == "measure" and self.measure_pulse is not None:
+            self.measure_pulse(30.0)
+
+    def _raise_alarm(self, reason: str, text: str, now: float) -> None:
+        if self.alarm is not None:
+            return
+        self.alarm = {"id": uuid.uuid4().hex, "reason": reason, "text": text, "since": now}
+        with self.connect() as connection:
+            store.event(connection, reason, "alarm", text, now)
+
+    def _end_alarm(self, now: float, text: str) -> None:
+        if self.alarm is None:
+            return
+        reason = self.alarm["reason"]
+        self.alarm = None
+        with self.connect() as connection:
+            store.event(connection, reason, "alarm_end", text, now)
+
+    def stop_alarm(self) -> None:
+        self._load()
+        now = self.clock()
+        with self._lock:
+            if self.alarm is None and self.fall is None:
+                return
+            self._quiet_until = now + QUIET_AFTER_STOP_S
+            if self.fall is not None:
+                self._resolve_fall(now, "The alarm was stopped by hand.")
+            self._end_alarm(now, "Stopped by hand.")
+
+    def ack(self, nudge_id: str) -> None:
+        self._load()
+        with self._lock:
+            self._nudges = [nudge for nudge in self._nudges if nudge["id"] != nudge_id]
+
+    # ------------------------------------------------------------ the fall stages
+
+    def _confirm(self) -> None:
+        verdict = None
+        if self.confirm_fall is not None:
+            try:
+                verdict = self.confirm_fall()
+            except Exception:
+                log.exception("Checking a possible fall failed")
+                verdict = None
+        now = self.clock()
+        with self._lock:
+            if self.fall is None or self.fall["stage"] != "confirming":
+                return
+            if verdict is False:
+                self.fall = None
+                with self.connect() as connection:
+                    store.event(connection, "fall", "observation", "A second look found no fall.", now)
+                return
+            self.fall = {**self.fall, "stage": "asking", "until": now + FALL_ASK_S, "question": "Are you all right?",
+                         "ask_id": uuid.uuid4().hex}
+
+    def reply(self, text: str) -> bool:
+        """The owner said or typed something while the fall question is open. True if it answers it."""
+        self._load()
+        with self._lock:
+            if not self.fall or self.fall["stage"] not in ("confirming", "asking", "alarm") or not FINE.search(text or ""):
+                return False
+            self._resolve_fall(self.clock(), "You said you are fine.")
+            return True
+
+    def fall_ok(self) -> None:
+        self._load()
+        with self._lock:
+            if self.fall:
+                self._resolve_fall(self.clock(), "You said you are fine.")
+
+    def _resolve_fall(self, now: float, text: str) -> None:
+        self.fall = None
+        with self.connect() as connection:
+            store.event(connection, "fall", "observation", text, now)
+        if self.alarm and self.alarm["reason"] == "fall":
+            self._end_alarm(now, text)
+
+    # ------------------------------------------------------------ posture and pulse
+
+    def learn_posture(self) -> bool:
+        self._load()
+        posture = self.checks.get("posture")
+        now = self.clock()
+        with self._lock:
+            if posture is None or not posture.learn(now):
+                return False
+            with self.connect() as connection:
+                self.save_settings(connection, {"posture_baseline": posture.baseline})
+            return True
+
+    def measure_now(self) -> bool:
+        if self.measure_pulse is None:
+            return False
+        self.measure_pulse(30.0)
+        return True
+
+    def _pulse(self, event: dict, now: float) -> None:
+        bpm, quality = event.get("bpm"), float(event.get("quality") or 0.0)
+        if bpm is None or quality < rppg.MIN_QUALITY or not PULSE_RANGE[0] <= float(bpm) <= PULSE_RANGE[1]:
+            self.pulse_note = event.get("detail") or "That reading was too noisy to keep. Sit still in good light and try again."
+            return
+        self.pulse = {"bpm": round(float(bpm), 1), "quality": round(quality, 2), "at": now}
+        self.pulse_note = ""
+        with self.connect() as connection:
+            store.reading(connection, "pulse", float(bpm), now)
+
+    # ------------------------------------------------------------ minute records and trends
+
+    @staticmethod
+    def _new_minute(now: float) -> dict:
+        return {"start": now, "face": 0, "blink": [], "perclos": [], "tension": [], "posture": []}
+
+    def _sample(self, body: dict) -> None:
+        minute = self._minute
+        minute["face"] += 1
+        minute["blink"].append(float(body.get("blink_rate") or 0.0))
+        minute["perclos"].append(float(body.get("perclos") or 0.0))
+        minute["tension"].append(max(float(body.get("brow") or 0.0), float(body.get("press") or 0.0)))
+
+    def _flush_minute(self, now: float) -> None:
+        minute, self._minute = self._minute, self._new_minute(now)
+        if not minute["face"]:
+            return
+        at = minute["start"]
+        with self.connect() as connection:
+            store.reading(connection, "present", 1.0, at)
+            for metric in ("blink", "perclos", "tension", "posture"):
+                if minute[metric]:
+                    store.reading(connection, metric, mean(minute[metric]), at)
+
+    def trends(self, days: int = 14) -> list[dict]:
+        self._load()
+        today = date.fromtimestamp(self.clock())
+        first_day = today - timedelta(days=days - 1)
+        since = datetime.combine(first_day, datetime.min.time()).timestamp()
+        with self.connect() as connection:
+            readings = store.readings_since(connection, since)
+            events = store.events_since(connection, since)
+        out = []
+        for offset in range(days):
+            day = first_day + timedelta(days=offset)
+            label = day.isoformat()
+            mine = [(metric, value, at) for metric, value, at in readings if date.fromtimestamp(at) == day]
+            present = sorted(at for metric, _, at in mine if metric == "present")
+            values = lambda name: [value for metric, value, _ in mine if metric == name]  # noqa: E731
+            pulse, blink = values("pulse"), values("blink")
+            out.append({
+                "day": label,
+                "sitting_minutes": len(present),
+                "first_seen": time.strftime("%H:%M", time.localtime(present[0])) if present else None,
+                "last_seen": time.strftime("%H:%M", time.localtime(present[-1] + MINUTE_S)) if present else None,
+                "nudges": sum(1 for item in events if item["kind"] == "nudge" and date.fromtimestamp(item["at"]) == day),
+                "alarms": sum(1 for item in events if item["kind"] == "alarm" and date.fromtimestamp(item["at"]) == day),
+                "pulse": round(mean(pulse)) if pulse else None,
+                "blink_rate": round(mean(blink), 1) if blink else None,
+            })
+        return out
+
+    # ------------------------------------------------------------ views and data
+
+    def snapshot(self) -> dict:
+        self._load()
+        now = self.clock()
+        with self._lock:
+            return {
+                "present": self._present,
+                "armed": self.armed(now),
+                "keep_awake": bool(self._settings.get("keep_awake")),
+                "schedule": self._settings.get("schedule"),
+                "alarm": dict(self.alarm) if self.alarm else None,
+                "fall": dict(self.fall) if self.fall else None,
+                "nudges": [dict(nudge) for nudge in self._nudges],
+                "pulse": dict(self.pulse) if self.pulse else None,
+                "pulse_note": self.pulse_note,
+                "checks": [{
+                    "name": check.name, "title": check.title, "about": check.about, "on": self.on(check.name),
+                    "experimental": check.experimental, "today": check.today(now),
+                } for check in self.checks.values()],
+            }
+
+    def recent_events(self, hours: float = 24.0) -> list[dict]:
+        self._load()
+        with self.connect() as connection:
+            return store.events_since(connection, self.clock() - hours * 3600)
+
+    def export(self) -> dict:
+        self._load()
+        with self.connect() as connection:
+            return {
+                "exported_at": self.clock(),
+                "settings": self.settings(),
+                "readings": [{"metric": metric, "value": value, "at": at} for metric, value, at in store.readings_since(connection, 0)],
+                "events": store.events_since(connection, 0),
+            }
+
+    def wipe(self) -> None:
+        self._load()
+        with self._lock:
+            with self.connect() as connection:
+                store.wipe(connection)
+            self._nudges.clear()
+            self.pulse = None
+            self._minute = self._new_minute(self.clock())

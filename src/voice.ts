@@ -86,7 +86,14 @@ async function restoreOutput() {
   if (outputs.some((device) => device.deviceId === stored)) await context.setSinkId(stored)
 }
 
-async function play(bytes: ArrayBuffer): Promise<void> {
+/** The audio context JARVIS plays through, on the speaker the owner chose. */
+export async function audioContext(): Promise<AudioContext> {
+  const { context } = graph()
+  await restoreOutput().catch(() => undefined)
+  return context
+}
+
+async function play(bytes: ArrayBuffer, loudness = 1): Promise<void> {
   const { context, analyser } = graph()
   if (context.state === 'suspended') await context.resume()
   await restoreOutput().catch(() => undefined)
@@ -94,7 +101,14 @@ async function play(bytes: ArrayBuffer): Promise<void> {
   await new Promise<void>((resolve) => {
     const source = context.createBufferSource()
     source.buffer = buffer
-    source.connect(analyser)
+    if (loudness < 1) {
+      const quieter = context.createGain()
+      quieter.gain.value = loudness
+      source.connect(quieter)
+      quieter.connect(analyser)
+    } else {
+      source.connect(analyser)
+    }
     source.onended = () => {
       playing -= 1
       measure()
@@ -115,12 +129,12 @@ function decode(base64: string): ArrayBuffer {
 }
 
 /** Say text aloud with JARVIS's local voice. Sentences queue, so nothing overlaps. */
-export function speak(text: string): Promise<void> {
+export function speak(text: string, options: { soft?: boolean } = {}): Promise<void> {
   const spoken = text.trim()
   if (!spoken) return Promise.resolve()
   const next = queue.then(async () => {
     const result = await request<{ audio_base64: string }>('POST', '/speak', { text: spoken })
-    await play(decode(result.audio_base64))
+    await play(decode(result.audio_base64), options.soft ? 0.5 : 1)
   })
   queue = next.catch(() => undefined)
   return next

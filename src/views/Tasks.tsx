@@ -3,7 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api'
 import { dateLabel, datetimeInput, greeting, missionKind, priorityLabel } from '../format'
 import type { Goal, Task } from '../types'
-import type { Jarvis } from '../useJarvis'
+import { useHealth, type Jarvis } from '../useJarvis'
 
 function AddLine({ label, placeholder, onAdd }: { label: string; placeholder: string; onAdd: (title: string) => Promise<boolean> }) {
   const [text, setText] = useState('')
@@ -83,6 +83,25 @@ export function TaskRows({ tasks, jarvis, editable = true }: { tasks: Task[]; ja
   )
 }
 
+/** One line of health for the resting screen: time at the desk, reminders, the sleep alarm. */
+function HealthLine() {
+  const health = useHealth()
+  const today = health?.trends[health.trends.length - 1]
+  if (!health || (!today?.sitting_minutes && !health.armed)) return null
+  const parts: string[] = []
+  if (today?.sitting_minutes) parts.push('At the desk ' + duration(today.sitting_minutes) + ' today')
+  if (today?.nudges) parts.push(today.nudges + (today.nudges === 1 ? ' reminder' : ' reminders'))
+  if (health.armed) parts.push('keep me awake is on')
+  const text = parts.join(', ')
+  return <p className="glance-health">{text.charAt(0).toUpperCase() + text.slice(1)}.</p>
+}
+
+function duration(minutes: number): string {
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return hours ? hours + ' h' + (rest ? ' ' + rest + ' min' : '') : rest + ' min'
+}
+
 /** The short version of today, shown beside the resting orb. */
 export function TodayGlance({ jarvis }: { jarvis: Jarvis }) {
   const [focus, ...rest] = jarvis.openTasks
@@ -96,6 +115,7 @@ export function TodayGlance({ jarvis }: { jarvis: Jarvis }) {
           Air {jarvis.weather.air.band}, AQI {jarvis.weather.air.india_aqi}{jarvis.weather.weather ? '. ' + Math.round(jarvis.weather.weather.now.temperature) + '°C outside' : ''}{jarvis.weather.air.agreement === 'single' ? ', one source' : ''}.
         </p>
       )}
+      <HealthLine />
       {focus ? (
         <>
           <p className="glance-lead">First up</p>

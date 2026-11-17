@@ -97,7 +97,7 @@ class Perception:
             "running": False, "paused": False, "camera": "off", "face": False, "faces": 0, "owner": None,
             "someone_else": False, "look": None, "quality": None, "mood": None, "calibration": None,
             "enrolled": False, "enrolling": False, "greeting": None, "crashes": 0, "last_crash": None, "pid": None,
-            "home": "unknown",
+            "home": "unknown", "measuring": False,
         }
 
     # ---------------------------------------------------------------- settings
@@ -183,6 +183,13 @@ class Perception:
 
     def set_hold(self, seconds: float) -> bool:
         return self._send("hold", seconds)
+
+    def measure_pulse(self, seconds: float = 30.0) -> bool:
+        """Ask for a short burst that reads the pulse from the face. The answer arrives as a vitals event."""
+        if not self._send("vitals", float(seconds)):
+            return False
+        self._state["measuring"] = True
+        return True
 
     def set_fps(self, fps: float) -> bool:
         return self._send("fps", fps)
@@ -303,6 +310,8 @@ class Perception:
             state["quality"] = {"ok": event["ok"], "issue": event["issue"]}
         elif kind == "mood":
             state["mood"] = event["view"]
+        elif kind == "vitals":
+            state["measuring"] = False
         elif kind == "calibration":
             state["calibration"] = None if event["progress"] >= 1.0 else event["progress"]
         elif kind in ("frame", "enrolled"):

@@ -23,6 +23,12 @@ STATE_EVERY_S = 0.5          # decide the face state twice a second, not every f
 IDENTITY_EVERY_S = 20.0      # check who it is when a face appears, then this often
 MAX_ERRORS = 20
 SAVE_EVERY_S = 300.0
+BODY_EVERY_S = 1.0           # the health summary, once a second
+POSE_EVERY_S = 0.5           # the body pose, twice a second
+EYES_CLOSED = 0.3            # Mood Music's PERCLOS line
+HEAD_DOWN_KEEP_S = 5.0       # a face lost after this long with eyes closed is a head on the desk
+HEAD_DOWN_MAX_S = 120.0
+PULSE_FPS = 30.0
 
 
 @dataclass
@@ -35,9 +41,70 @@ class Parts:
     stage: Callable[[dict], Any]
     quality: Callable[[Any, Any], Any]
     encode: Callable[[Any], bytes]
+    pose: Callable[[str | None], Any] | None = None
 
 
 # ---------------------------------------------------------------- the real parts
+
+POSE_POINTS = {"nose": 0, "l_shoulder": 11, "r_shoulder": 12, "l_hip": 23, "r_hip": 24}
+
+
+class PoseTracker:
+    """MediaPipe Pose Landmarker (lite), video mode. Returns the few points the health checks use."""
+
+    def __init__(self, model_path: str | None):
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+
+        if not model_path or not Path(model_path).is_file():
+            raise FileNotFoundError("The pose model is missing")
+        self._mp = mp
+        options = vision.PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(model_path)), running_mode=vision.RunningMode.VIDEO, num_poses=1,
+        )
+        self._landmarker = vision.PoseLandmarker.create_from_options(options)
+        self._last_ts = -1
+
+    def process(self, frame, timestamp_ms: int) -> dict:
+        import cv2
+        import numpy as np
+
+        ts = max(int(timestamp_ms), self._last_ts + 1)
+        self._last_ts = ts
+        rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        result = self._landmarker.detect_for_video(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb), ts)
+        if not result.pose_landmarks:
+            return {"visible": False, "points": {}}
+        marks = result.pose_landmarks[0]
+        return {"visible": True, "points": {
+            name: [round(marks[index].x, 4), round(marks[index].y, 4), round(float(marks[index].visibility or 0.0), 3)]
+            for name, index in POSE_POINTS.items()
+        }}
+
+    def close(self) -> None:
+        self._landmarker.close()
+
+
+def skin_colour(frame, bbox) -> tuple[float, float, float] | None:
+    """Mean red, green and blue of the forehead and both cheeks, from the face box."""
+    x, y, w, h = bbox
+    height, width = frame.shape[:2]
+    regions = ((0.30, 0.70, 0.08, 0.25), (0.15, 0.35, 0.45, 0.65), (0.65, 0.85, 0.45, 0.65))
+    totals, count = [0.0, 0.0, 0.0], 0
+    for left, right, top, bottom in regions:
+        x0, x1 = max(0, int(x + left * w)), min(width, int(x + right * w))
+        y0, y1 = max(0, int(y + top * h)), min(height, int(y + bottom * h))
+        if x1 - x0 < 2 or y1 - y0 < 2:
+            continue
+        patch = frame[y0:y1, x0:x1].reshape(-1, 3)
+        blue, green, red = patch.mean(axis=0)
+        totals[0] += red
+        totals[1] += green
+        totals[2] += blue
+        count += 1
+    if not count:
+        return None
+    return totals[0] / count, totals[1] / count, totals[2] / count
 
 class Identity:
     """Finds the largest face with YuNet and describes it with SFace."""
@@ -85,6 +152,9 @@ class MoodStage:
         self._last_state = None
         self._next_save = None
         self._calibrator = None
+        self._closed_since: float | None = None
+        self._face_lost: float | None = None
+        self._last_signals = None
 
     @property
     def calibrating(self) -> bool:
@@ -106,6 +176,8 @@ class MoodStage:
         signals = extract_signals(obs, reading, self._previous)
         self._previous = signals if signals.face else None
         self.features.add(signals, t)
+        self._track_eyes(signals, t)
+        self._last_signals = signals
         if self._next_state is None:
             self._next_state, self._last_state, self._next_save = t + STATE_EVERY_S, t, t + SAVE_EVERY_S
             return None
@@ -123,6 +195,39 @@ class MoodStage:
             return None
         bias = self.corrections.bias() if self.corrections else {}
         return self.tracker.update(decide(score_states(features, self.baselines, bias), self.tracker.state.state), features, t)
+
+    def _track_eyes(self, signals, t: float) -> None:
+        if signals.face:
+            self._face_lost = None
+            if signals.eye_open < EYES_CLOSED:
+                self._closed_since = self._closed_since if self._closed_since is not None else t
+            else:
+                self._closed_since = None
+            return
+        self._face_lost = self._face_lost if self._face_lost is not None else t
+        closed_before = self._closed_since is not None and self._face_lost - self._closed_since >= HEAD_DOWN_KEEP_S
+        if not closed_before or t - self._face_lost > HEAD_DOWN_MAX_S:
+            self._closed_since = None
+
+    def body(self, t: float) -> dict:
+        """What the health checks need, once a second. Numbers only."""
+        features = self.features.features(t)
+        signals = self._last_signals
+        face = bool(signals is not None and signals.face)
+        return {
+            "face": face,
+            "eyes_closed_s": round(t - self._closed_since, 1) if self._closed_since is not None else 0.0,
+            "still_s": round(features.stillness_s, 1),
+            "perclos": round(features.perclos_60s, 3),
+            "yawns": int(features.yawns_240s),
+            "long_closures": int(features.long_closures_90s),
+            "blink_rate": round(features.blink_rate_per_min_60s, 1),
+            "gaze_on": round(features.gaze_on_ratio_30s, 3),
+            "away_hold_s": round(features.gaze_away_hold_s, 1),
+            "brow": round(features.brow_down_30s, 3),
+            "press": round(features.mouth_press_30s, 3),
+            "pitch": round(signals.head_pitch, 1) if face else 0.0,
+        }
 
     def calibrate(self, raw, t: float) -> float:
         """Add one reading to the calibration. Returns progress; 1.0 when finished."""
@@ -200,7 +305,7 @@ def real_parts() -> Parts:
 
     return Parts(
         camera=CameraSource, tracker=lambda path: FaceTracker(path), emotion=emotion,
-        identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode,
+        identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker,
     )
 
 
@@ -225,8 +330,10 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     fps = float(config.get("fps", 8.0))
     owner: list = list(config.get("owner") or [])
 
-    camera = tracker = emotion = identity = None
-    identity_failed = False
+    camera = tracker = emotion = identity = pose = None
+    identity_failed = pose_failed = False
+    next_body = next_pose = 0.0
+    pulse: dict | None = None
     stage = parts.stage(config)
     paused = False
     last = {"status": None, "face": None, "quality": None}
@@ -293,6 +400,8 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     emit({"kind": "mood", "mood": mood, "view": _mood_view(mood, t)})
                 elif name == "hold":
                     stage.set_hold(float(argument))
+                elif name == "vitals":
+                    pulse = {"until": t + float(argument), "samples": [], "centre": None, "lost": None}
             if stop:
                 break
             if paused:
@@ -323,6 +432,13 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     except Exception as exc:
                         log.warning("Face recognition is unavailable: %s", exc)
                         identity_failed = True
+                if pose is None and parts.pose is not None and not pose_failed:
+                    # Posture and falls are extras too: a missing pose model disables only them.
+                    try:
+                        pose = parts.pose(models.get("pose"))
+                    except Exception as exc:
+                        log.warning("Body pose is unavailable: %s", exc)
+                        pose_failed = True
 
             try:
                 frame = camera.read()
@@ -333,6 +449,19 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 last_frame = frame
                 observation = tracker.process(frame, int(t * 1000))
                 face = observation.face_count > 0
+
+                if pulse is not None:
+                    # A pulse burst: only the face box and skin colour, as fast as the camera allows.
+                    result = _pulse_step(pulse, frame, observation, t)
+                    if result is not None:
+                        emit(result)
+                        pulse = None
+                    else:
+                        remaining = 1.0 / PULSE_FPS - (clock() - t)
+                        if remaining > 0:
+                            sleep(remaining)
+                        continue
+
                 if face != last["face"]:
                     last["face"] = face
                     emit({"kind": "presence", "face": face, "faces": observation.face_count})
@@ -380,6 +509,14 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     mood = stage.feed(observation, raw, t)
                 if mood is not None:
                     emit({"kind": "mood", "mood": mood, "view": _mood_view(mood, t)})
+                body = getattr(stage, "body", None)
+                if body is not None and t >= next_body:
+                    next_body = t + BODY_EVERY_S
+                    # Presence comes from the face detector: too dark to read the eyes is not nobody there.
+                    emit({"kind": "body", **body(t), "face": face, "readable": bool(quality.ok)})
+                if pose is not None and t >= next_pose:
+                    next_pose = t + POSE_EVERY_S
+                    emit({"kind": "pose", **pose.process(frame, int(t * 1000))})
                 errors = 0
             except Exception:
                 errors += 1
@@ -395,13 +532,47 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 sleep(remaining)
     finally:
         release()
-        for closer in (getattr(tracker, "close", None), getattr(stage, "save", None)):
+        for closer in (getattr(tracker, "close", None), getattr(pose, "close", None), getattr(stage, "save", None)):
             if closer is not None:
                 try:
                     closer()
                 except Exception:
                     log.exception("Perception cleanup failed")
         emit({"kind": "stopped"})
+
+
+def _pulse_step(pulse: dict, frame, observation, t: float) -> dict | None:
+    """Add one frame to a pulse burst. Returns the finished vitals event, or None to keep going."""
+    from ..health import rppg
+
+    def finish(detail: str = "") -> dict:
+        samples = pulse["samples"]
+        reading = rppg.estimate(samples) if not detail else None
+        span = (samples[-1][0] - samples[0][0]) if len(samples) > 1 else 0.0
+        if reading is None and not detail:
+            detail = "Not enough steady video to read a pulse. Sit still, facing the camera, in good light."
+        return {"kind": "vitals", "bpm": None if reading is None else round(reading.bpm, 1),
+                "quality": 0.0 if reading is None else reading.quality, "seconds": round(span, 1),
+                "fps": round((len(samples) - 1) / span, 1) if span > 0 else 0.0, "detail": detail}
+
+    if observation.face_count and observation.bbox is not None:
+        pulse["lost"] = None
+        x, y, w, h = observation.bbox
+        centre = (x + w / 2, y + h / 2)
+        if pulse["centre"] is None:
+            pulse["centre"] = centre
+        elif max(abs(centre[0] - pulse["centre"][0]), abs(centre[1] - pulse["centre"][1])) > 0.15 * max(w, 1):
+            return finish("You moved, so the reading stopped. Keep still for 30 seconds and try again.")
+        colour = skin_colour(frame, observation.bbox)
+        if colour is not None:
+            pulse["samples"].append((t, *colour))
+    else:
+        pulse["lost"] = pulse["lost"] if pulse["lost"] is not None else t
+        if t - pulse["lost"] > 3.0:
+            return finish("I lost sight of your face, so the reading stopped.")
+    if t >= pulse["until"]:
+        return finish()
+    return None
 
 
 def child_main(config: dict, events, commands) -> None:

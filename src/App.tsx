@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 
 import type { Parsed, View } from './commands'
 import type { Mode } from './conversation'
+import { AlarmBanner } from './AlarmBanner'
 import Engine from './layouts/Engine'
 import Flow from './layouts/Flow'
 import { conversation, layout, showing, voiceOn } from './session'
@@ -44,7 +45,12 @@ export default function App() {
     document.documentElement.dataset.layout = current
   }, [current])
 
-  return current === 'engine'
-    ? <Engine jarvis={jarvis} view={view} mode={mode} onLocal={onLocal} />
-    : <Flow jarvis={jarvis} view={view} mode={mode} setMode={setMode} onLocal={onLocal} />
+  return (
+    <>
+      {current === 'engine'
+        ? <Engine jarvis={jarvis} view={view} mode={mode} onLocal={onLocal} />
+        : <Flow jarvis={jarvis} view={view} mode={mode} setMode={setMode} onLocal={onLocal} />}
+      <AlarmBanner />
+    </>
+  )
 }

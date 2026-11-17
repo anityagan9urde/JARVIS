@@ -9,7 +9,7 @@ from . import context, helpers, memory, skills
 from .tools import Registry, Tool
 
 TODO_STATES = ("pending", "in_progress", "done")
-VIEWS = ("today", "tasks", "goals", "missions", "activity", "stats", "observe", "weather", "feeds", "watching", "music")
+VIEWS = ("today", "tasks", "goals", "missions", "activity", "stats", "observe", "weather", "feeds", "watching", "music", "health")
 WEATHER_FRESH_MINUTES = 45
 WHEN_HINT = "An ISO date and time in the owner's local time, for example 2026-11-17T08:00."
 
@@ -196,6 +196,38 @@ def registry(worker) -> Registry:
             return str(exc)
         return f"Done: {action}."
 
+    async def health_status(ctx):
+        view = await asyncio.to_thread(worker.health.snapshot)
+        watching = worker.perception.snapshot()
+        lines = []
+        if not watching["running"] or watching["paused"]:
+            lines.append("Watching is off, so the health checks are paused.")
+        else:
+            lines.append("Watching is on.")
+        if view["alarm"]:
+            lines.append("The alarm is sounding: " + view["alarm"]["text"])
+        lines.append("Keep me awake is " + ("on." if view["armed"] else "off."))
+        for check in view["checks"]:
+            if not check["on"]:
+                continue
+            today = {key: value for key, value in check["today"].items() if value not in (None, False, 0)}
+            if today:
+                lines.append(check["title"] + ": " + ", ".join(f"{key.replace('_', ' ')} {value}" for key, value in today.items()) + ".")
+        if view["pulse"]:
+            lines.append(f"Last pulse reading {view['pulse']['bpm']:.0f} beats per minute (experimental, rough).")
+        today = (await asyncio.to_thread(worker.health.trends, 1))[0]
+        lines.append(f"Today: at the desk {today['sitting_minutes']} minutes, {today['nudges']} reminders.")
+        return " ".join(lines) + " This is not medical advice."
+
+    async def keep_me_awake(ctx, on):
+        with worker.db_session() as connection:
+            worker.health.save_settings(connection, {"keep_awake": bool(on)})
+        if not on:
+            return "Keep me awake is off."
+        watching = worker.perception.snapshot()
+        note = "" if watching["running"] and not watching["paused"] else " Watching is off, so turn it on or I can't see your eyes."
+        return "Keep me awake is on. The alarm sounds if your eyes stay closed for 30 seconds." + note
+
     async def spawn_helper(ctx, brief):
         return await helpers.run(ctx.agent, ctx.session_id, brief)
 
@@ -239,6 +271,10 @@ def registry(worker) -> Registry:
         Tool("control_music", "Control mood music: play, pause, skip to the next song, or go back.", _schema({
             "action": {"type": "string", "enum": ["play", "pause", "skip", "previous"]},
         }, ["action"]), "act", control_music),
+        Tool("health_status", "Summarise the owner's health checks today: sitting time, posture, eyes, reminders, alarms.", _schema(), "read", health_status),
+        Tool("keep_me_awake", "Switch the sleep alarm on or off. When on, an alarm sounds if the owner's eyes stay closed at the desk.", _schema({
+            "on": {"type": "boolean"},
+        }, ["on"]), "act", keep_me_awake),
         Tool("spawn_helper", "Hand a long, self-contained job to a helper agent and get its report. Use for research or multi-step work, not for one quick action.", _schema({
             "brief": {"type": "string", "description": "Everything the helper needs to know. It cannot see this conversation."},
         }, ["brief"]), "act", spawn_helper),

@@ -180,3 +180,39 @@ export type MusicStatus = {
   auto: boolean
   groups: Record<string, number>
 }
+
+export type HealthCheck = {
+  name: string
+  title: string
+  about: string
+  on: boolean
+  experimental: boolean
+  today: Record<string, number | string | boolean | null>
+}
+
+export type HealthDay = {
+  day: string
+  sitting_minutes: number
+  first_seen: string | null
+  last_seen: string | null
+  nudges: number
+  alarms: number
+  pulse: number | null
+  blink_rate: number | null
+}
+
+export type HealthView = {
+  present: boolean
+  armed: boolean
+  keep_awake: boolean
+  schedule: { start: string; end: string } | null
+  alarm: { id: string; reason: string; text: string; since: number } | null
+  fall: { id: string; stage: 'confirming' | 'asking' | 'alarm'; question?: string; ask_id?: string; until?: number; detail: string } | null
+  nudges: { id: string; check: string; text: string; at: number }[]
+  pulse: { bpm: number; quality: number; at: number } | null
+  pulse_note: string
+  checks: HealthCheck[]
+  watching: { running: boolean; paused: boolean; measuring: boolean }
+  trends: HealthDay[]
+  events: { check: string; kind: string; text: string; at: number }[]
+}

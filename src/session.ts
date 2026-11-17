@@ -65,6 +65,22 @@ export const perceptionState = {
   },
 }
 
+// The health module's state: alarm, fall question, nudges, checks. Shared by the alarm banner and the Health view.
+type Wellbeing = import('./types').HealthView
+let wellbeing: Wellbeing | null = null
+const wellbeingListeners = new Set<Listener<Wellbeing | null>>()
+export const healthState = {
+  get: () => wellbeing,
+  set(next: Wellbeing) {
+    wellbeing = next
+    for (const listener of [...wellbeingListeners]) listener(wellbeing)
+  },
+  subscribe(listener: Listener<Wellbeing | null>) {
+    wellbeingListeners.add(listener)
+    return () => { wellbeingListeners.delete(listener) }
+  },
+}
+
 // The latest weather report, shared so the weather view, the resting screen and Engine agree.
 type Report = import('./types').WeatherReport
 let report: Report | null = null

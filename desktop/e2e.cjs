@@ -45,6 +45,7 @@ async function shots({ mainWindow, eye }) {
   await step('flow-weather', "E.show('weather')", 14000)
   await step('flow-feeds', "E.show('feeds')", 1200)
   await step('flow-music', "E.show('music')", 1500)
+  await step('flow-health', "E.show('health')", 1500)
   await step('flow-watching-off', "E.show('watching')", 1500)
   if (process.env.JARVIS_SHOTS_WATCH) {
     await step('flow-watching-on', "await window.jarvis.request('POST', '/perception/settings', { enabled: true, camera_index: " + Number(process.env.JARVIS_SHOTS_WATCH) + " }); E.show('watching')", 25000)

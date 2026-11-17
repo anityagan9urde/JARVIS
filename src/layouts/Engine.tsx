@@ -6,7 +6,7 @@ import type { Mode } from '../conversation'
 import { clockLabel, describeArguments, gigabytes } from '../format'
 import { presence } from '../presence'
 import { conversation } from '../session'
-import { useConversation, usePerception, useVoiceOn, type Jarvis } from '../useJarvis'
+import { useConversation, useHealth, usePerception, useVoiceOn, type Jarvis } from '../useJarvis'
 import { ViewContent } from '../views'
 
 type Props = {
@@ -20,6 +20,8 @@ function Services({ jarvis, mode }: { jarvis: Jarvis; mode: Mode }) {
   const state = useConversation()
   const voice = useVoiceOn()
   const watching = usePerception()
+  const health = useHealth()
+  const healthToday = health?.trends[health.trends.length - 1]
   const system = jarvis.system
   const hearing = jarvis.voice?.models['whisper-small-en'] ?? 'unknown'
   const speaking = jarvis.voice?.models['kokoro-v1'] ?? 'unknown'
@@ -35,6 +37,9 @@ function Services({ jarvis, mode }: { jarvis: Jarvis; mode: Mode }) {
     ['camera', watching ? (watching.running ? (watching.paused ? 'paused' : watching.camera) : 'off') : 'unknown', watching?.running
       ? (watching.face ? 'face' + (watching.owner ? ' (owner)' : watching.owner === false ? ' (someone else)' : '') : 'no face') + '  mood ' + (watching.mood?.state ?? 'none') + '  cpu ' + (watching.cpu_percent ?? 0).toFixed(1) + '%  restarts ' + watching.crashes
       : 'ctrl+alt+p pauses'],
+    ['health', health ? (health.alarm ? 'alarm' : health.fall ? 'asking' : health.armed ? 'armed' : 'ok') : 'unknown', health
+      ? 'desk ' + (healthToday?.sitting_minutes ?? 0) + 'm  reminders ' + (healthToday?.nudges ?? 0) + '  checks on ' + health.checks.filter((check) => check.on).length + '/' + health.checks.length + '  ctrl+alt+s stops alarm'
+      : ''],
     ['codex', system?.codex_available ? 'present' : 'absent', 'cloud, runs only from a mission'],
   ]
   return (

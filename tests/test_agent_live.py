@@ -200,8 +200,8 @@ class LiveApiTests(unittest.TestCase):
         self.agent.ask = Script(reply("", ("show", {"view": "TASKS"})), reply("Here are your tasks."))
         body = self.client.post("/agent/turn", headers=support.HEADERS, json={"text": "show my tasks"}).json()
         self.assertEqual(body["client_actions"], [{"name": "show", "arguments": {"view": "tasks"}}])
-        self.agent.ask = Script(reply("", ("show", {"view": "health"})), reply("I cannot show that yet."))
-        body = self.client.post("/agent/turn", headers=support.HEADERS, json={"text": "show health"}).json()
+        self.agent.ask = Script(reply("", ("show", {"view": "garden"})), reply("I cannot show that yet."))
+        body = self.client.post("/agent/turn", headers=support.HEADERS, json={"text": "show my garden"}).json()
         self.assertEqual(body["client_actions"], [])
 
 

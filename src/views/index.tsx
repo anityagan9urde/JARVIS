@@ -6,6 +6,7 @@ import { Stats } from './Stats'
 import { Goals, Tasks, Today } from './Tasks'
 import { Weather } from './Weather'
 import { Feeds } from './Feeds'
+import { Health } from './Health'
 import { Music } from './Music'
 import { Watching } from './Watching'
 
@@ -19,6 +20,7 @@ export const VIEW_NAMES: Record<View, string> = {
   feeds: 'Cameras',
   watching: 'Watching',
   music: 'Music',
+  health: 'Health',
   activity: 'Activity',
   stats: 'This computer',
   observe: 'Show me',
@@ -34,6 +36,7 @@ export function ViewContent({ view, jarvis }: { view: View; jarvis: Jarvis }) {
     case 'feeds': return <Feeds />
     case 'watching': return <Watching />
     case 'music': return <Music />
+    case 'health': return <Health />
     case 'activity': return <Activity jarvis={jarvis} />
     case 'stats': return <Stats jarvis={jarvis} />
     case 'observe': return <Observe />
