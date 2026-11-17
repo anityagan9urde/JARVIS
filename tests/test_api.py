@@ -94,6 +94,16 @@ class JarvisApiTests(unittest.TestCase):
         })
         self.assertEqual(bad_image.status_code, 422)
 
+    def test_a_recording_with_no_sound_gets_a_plain_answer(self):
+        import av
+
+        # A quick tap on the microphone sends a recording the decoder cannot read.
+        with patch("app.speech.transcribe", side_effect=av.error.EOFError(541478725, "End of file")):
+            response = self.request("POST", "/transcribe", json={"audio_base64": "data:audio/webm;base64,GkXfow=="})
+        self.assertEqual(response.status_code, 422, response.text)
+        self.assertIn("Hold the microphone button", response.json()["detail"])
+        self.assertNotIn("Errno", response.json()["detail"])
+
     def test_command_add_task_works_without_model(self):
         response = self.request("POST", "/command", json={"text": "Add task Check the build"})
         self.assertEqual(response.status_code, 200)
