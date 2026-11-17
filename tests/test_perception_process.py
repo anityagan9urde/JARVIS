@@ -140,7 +140,7 @@ class PerceptionTests(unittest.TestCase):
         self.clock = [10_000.0]
         FakeCamera.opened = FakeCamera.released = 0
         self.perception = manager.Perception(
-            connect, config=lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}},
+            connect, config=lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2},
             greeter=lambda away: self.greetings.append(away) or f"Welcome back after {away}",
             runner="thread", parts=self.world.parts, clock=lambda: self.clock[0], restart_delays=(0.05, 0.05, 0.1),
         )
