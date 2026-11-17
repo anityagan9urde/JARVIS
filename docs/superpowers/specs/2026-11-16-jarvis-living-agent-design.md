@@ -317,6 +317,8 @@ A weather module with air quality as a first-class signal, shown the way earth.n
 | AQI, PM2.5, PM10, ozone, NO2, forecast | Open-Meteo air quality API | Free, no key, built on the Copernicus CAMS model. It is a model estimate for the area, not a sensor on the street. |
 | Satellite imagery | NASA GIBS map tiles | Open, no key: true-colour Earth, aerosol and smoke layers |
 
+**Phase 4 status (2026-11-17).** Built and run on the real webcam: the perception process using Mood Music's own face-state logic, identity with OpenCV's YuNet and SFace, home and away, the spoken greeting, mood music on Mood Music's engine with the library and Spotify login carried over, the `look`, `music_status` and `control_music` tools, the eye following the owner's face, and the Ctrl+Alt+P pause. The process used 0.4% of the whole CPU and 261 MB. Mood Music's repository gained a headless install, in its own pull request. Watching and music start off until the owner turns them on.
+
 **Phase 3 status (2026-11-17).** Built: the consensus with every source, the regional map, alerts, the briefing line, the `get_weather` tool, and the camera wall. Findings that changed the plan: no citizen sensor from Sensor.Community or AirGradient reports within 40 km of Mulund, so without keys the only live air source is the CAMS model; and NASA's VIIRS SNPP layer came back black, so the map falls back through NOAA-20, Terra and Aqua. The whole-Earth globe is deferred: the map covers the Mumbai region.
 
 **Air quality for Mulund, Mumbai: a consensus, not one number.** The owner does not trust government readings alone, so no single source is ever shown as the truth. Checked on 2026-11-16:

@@ -7,6 +7,7 @@ import { VIEWS } from './commands'
 import { createConversation, type TurnResult } from './conversation'
 import { speakable } from './format'
 import { presence } from './presence'
+export { gazeFor } from './gaze'
 import { onLevel, runClientActions, speak } from './voice'
 
 type Listener<T> = (value: T) => void
@@ -47,6 +48,22 @@ function setting<T extends string>(key: string, fallback: T) {
 }
 
 export const layout = setting<'flow' | 'engine'>('jarvis.layout', 'flow')
+
+// What the webcam pipeline sees, shared by the Watching view, the indicators and the eye.
+type Seen = import('./types').PerceptionState
+let seen: Seen | null = null
+const seenListeners = new Set<Listener<Seen | null>>()
+export const perceptionState = {
+  get: () => seen,
+  set(next: Seen) {
+    seen = next
+    for (const listener of [...seenListeners]) listener(seen)
+  },
+  subscribe(listener: Listener<Seen | null>) {
+    seenListeners.add(listener)
+    return () => { seenListeners.delete(listener) }
+  },
+}
 
 // The latest weather report, shared so the weather view, the resting screen and Engine agree.
 type Report = import('./types').WeatherReport
@@ -163,7 +180,7 @@ presence.subscribe((value) => {
     pendingSend = 0
     lastSent = performance.now()
     const current = presence.get()
-    window.jarvis?.presence?.({ mood: current.mood, level: current.level, attention: current.attention })
+    window.jarvis?.presence?.({ mood: current.mood, level: current.level, attention: current.attention, look: current.look })
   }
   const wait = 80 - (performance.now() - lastSent)
   if (wait <= 0 || value.level === 0) send()

@@ -125,6 +125,9 @@ html[data-mood='alert'] .flow {
   display: flex; flex-direction: column; gap: 10px;
 }
 .flow-command .problem { font-size: 13.5px; text-align: center; }
+.flow-notice { font-size: 14px; text-align: center; color: var(--filament); }
+.flow-notice button { color: var(--ash); margin-left: 1ch; }
+.flow-top button.watching-on { color: var(--tide); }
 .flow-command .command {
   padding: 16px 14px 16px 30px;
   /* A pool of light with no edge: it thins out in every direction. */

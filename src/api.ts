@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, LiveState, MetricPoint, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -8,7 +8,7 @@ declare global {
       listCaptureSources: () => Promise<{ id: string; name: string }[]>
       captureSource: (id: string) => Promise<string>
       /** Tell the desktop shell what JARVIS is doing, so the corner eye can show it. */
-      presence?: (value: { mood: string; level: number; attention: boolean }) => void
+      presence?: (value: { mood: string; level: number; attention: boolean; look: { x: number; y: number } | null }) => void
       /** Open a public web page in the system browser. */
       openExternal?: (url: string) => Promise<boolean>
       e2e?: boolean
@@ -51,6 +51,22 @@ export const api = {
   addFeed: (body: { name: string; url: string; page?: string }) => request<Feed>('POST', '/feeds', body),
   removeFeed: (id: string) => request('DELETE', '/feeds/' + id),
   snapshot: (id: string) => request<{ image: string; at: string }>('GET', '/feeds/' + id + '/snapshot'),
+  perception: () => request<PerceptionState>('GET', '/perception'),
+  perceptionSettings: (body: { enabled?: boolean; camera_index?: number }) => request<PerceptionState>('POST', '/perception/settings', body),
+  perceptionToggle: () => request<PerceptionState>('POST', '/perception/toggle', {}),
+  perceptionFrame: () => request<{ image: string }>('GET', '/perception/frame'),
+  enroll: (seconds = 8) => request<{ ok: boolean; samples: number }>('POST', '/perception/enroll', { seconds }),
+  forgetOwner: () => request<PerceptionState>('DELETE', '/perception/owner'),
+  calibrate: () => request<PerceptionState>('POST', '/perception/calibrate', {}),
+  ackGreeting: (id: string) => request('POST', '/perception/greeting/' + id + '/ack', {}),
+  music: () => request<MusicStatus>('GET', '/music'),
+  musicSettings: (body: { enabled?: boolean; mode?: 'match' | 'lift' }) => request<MusicStatus>('POST', '/music/settings', body),
+  musicControl: (action: string) => request<MusicStatus>('POST', '/music/control', { action }),
+  musicFeel: (state: string) => request<MusicStatus>('POST', '/music/feel', { state }),
+  musicVibe: (group: string) => request<MusicStatus>('POST', '/music/vibe', { group }),
+  musicDevices: () => request<{ id: string; name: string; type: string; active: boolean }[]>('GET', '/music/devices'),
+  musicDevice: (id: string) => request<MusicStatus>('POST', '/music/device', { id }),
+  musicLogin: () => request<MusicStatus>('POST', '/music/login', {}),
   transcribe: (audio_base64: string) => request<{ text: string }>('POST', '/transcribe', { audio_base64 }),
   vision: (question: string, image_data_url: string) => request<{ reply: string }>('POST', '/vision', { question, image_data_url }),
 }

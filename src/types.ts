@@ -145,3 +145,38 @@ export type AirField = { rows: number; cols: number; bbox: number[]; u: number[]
 export type SatelliteImage = { layer: string; date: string; bbox: number[]; source: string; image: string }
 
 export type Feed = { id: string; name: string; url: string; page: string | null; host: string; added: string }
+
+export type PerceptionState = {
+  running: boolean
+  paused: boolean
+  camera: string
+  face: boolean
+  faces: number
+  owner: boolean | null
+  someone_else: boolean
+  look: { x: number; y: number } | null
+  quality: { ok: boolean; issue: string | null } | null
+  mood: { state: string; label: string; reason: string; held_s: number; valence: number; arousal: number } | null
+  calibration: number | null
+  enrolled: boolean
+  enrolling: boolean
+  greeting: { id: string; text: string; at: number; away_seconds: number | null } | null
+  crashes: number
+  home: string
+  cpu_percent: number | null
+  settings: { enabled: boolean; camera_index: number | null }
+}
+
+export type MusicStatus = {
+  enabled: boolean
+  running: boolean
+  logged_in: boolean
+  login: { state: string; detail: string }
+  now: { title: string; artist: string; group: string; reason: string; uri: string } | null
+  playing: boolean
+  mode: 'match' | 'lift' | null
+  message: string
+  kind: string
+  auto: boolean
+  groups: Record<string, number>
+}

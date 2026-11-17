@@ -41,7 +41,7 @@ function createEye({ root, devMode, distUrl, openMain, quit }) {
   if (devMode) window.loadURL('http://127.0.0.1:5173/eye.html')
   else window.loadFile(path.join(root, 'dist', 'eye.html'))
 
-  let presence = { mood: 'idle', level: 0, attention: false }
+  let presence = { mood: 'idle', level: 0, attention: false, look: null }
   let lookTimer = null
 
   function send(channel, value) {
@@ -50,6 +50,11 @@ function createEye({ root, devMode, distUrl, openMain, quit }) {
 
   function look() {
     if (window.isDestroyed() || !window.isVisible()) return
+    // The owner's face, when the camera sees it; otherwise the pointer.
+    if (presence.look) {
+      send('eye:look', presence.look)
+      return
+    }
     const cursor = screen.getCursorScreenPoint()
     const bounds = window.getBounds()
     const dx = cursor.x - (bounds.x + bounds.width / 2)
@@ -97,7 +102,10 @@ function createEye({ root, devMode, distUrl, openMain, quit }) {
     setPresence(value) {
       if (!value || typeof value !== 'object' || !MOODS.includes(value.mood)) return
       const level = Number(value.level)
-      presence = { mood: value.mood, level: Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0, attention: value.attention === true }
+      const look = value.look && Number.isFinite(Number(value.look.x)) && Number.isFinite(Number(value.look.y))
+        ? { x: Math.max(-1, Math.min(1, Number(value.look.x))), y: Math.max(-1, Math.min(1, Number(value.look.y))) }
+        : null
+      presence = { mood: value.mood, level: Number.isFinite(level) ? Math.max(0, Math.min(1, level)) : 0, attention: value.attention === true, look }
       send('eye:presence', presence)
     },
     /** For the screenshot script: show the eye in a given state. */

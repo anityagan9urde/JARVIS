@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 
 import { api } from './api'
-import { conversation, layout, onDataChanged, onNotice, showing, voiceOn, weatherReport } from './session'
+import { presence } from './presence'
+import { conversation, gazeFor, layout, onDataChanged, onNotice, perceptionState, showing, voiceOn, weatherReport } from './session'
 import type { AppState, Ledger, SystemStatus, VoiceStatus } from './types'
 import { speak } from './voice'
 
@@ -15,6 +16,7 @@ export function useJarvis() {
   const [voice, setVoice] = useState<VoiceStatus | null>(null)
   const weather = useSyncExternalStore(weatherReport.subscribe, weatherReport.get)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
   const [clock, setClock] = useState(new Date())
 
   const refresh = useCallback(async () => {
@@ -43,6 +45,33 @@ export function useJarvis() {
         if (voiceOn.get() === 'on' && seen.length) for (const alert of fresh) void speak(alert.text).catch(() => undefined)
       }
     }).catch(() => undefined)
+  }, [])
+
+  // Watching: poll quickly while the camera is live so the eye can follow, slowly otherwise.
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    const spoken = new Set<string>()
+    const poll = async () => {
+      try {
+        const state = await api.perception()
+        if (!alive) return
+        perceptionState.set(state)
+        presence.set({ look: state.running && !state.paused ? gazeFor(state.look) : null })
+        const greeting = state.greeting
+        if (greeting && !spoken.has(greeting.id)) {
+          spoken.add(greeting.id)
+          setNotice(greeting.text)
+          void speak(greeting.text).catch(() => undefined).finally(() => { void api.ackGreeting(greeting.id).catch(() => undefined) })
+        }
+      } catch {
+        // The worker may be restarting; try again shortly.
+      }
+      const live = perceptionState.get()
+      timer = window.setTimeout(poll, live?.running && !live.paused ? 1000 : 5000)
+    }
+    void poll()
+    return () => { alive = false; window.clearTimeout(timer) }
   }, [])
 
   useEffect(() => {
@@ -83,13 +112,17 @@ export function useJarvis() {
   const openTasks = useMemo(() => data.tasks.filter((task) => task.status === 'open'), [data.tasks])
   const upcoming = useMemo(() => data.missions.filter((mission) => mission.status === 'scheduled'), [data.missions])
 
-  return { data, system, ledger, voice, weather, error, setError, clock, refresh, action, openTasks, upcoming }
+  return { data, system, ledger, voice, weather, error, setError, notice, setNotice, clock, refresh, action, openTasks, upcoming }
 }
 
 export type Jarvis = ReturnType<typeof useJarvis>
 
 export function useConversation() {
   return useSyncExternalStore(conversation.subscribe, conversation.get)
+}
+
+export function usePerception() {
+  return useSyncExternalStore(perceptionState.subscribe, perceptionState.get)
 }
 
 export function useLayout() {

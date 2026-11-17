@@ -29,9 +29,11 @@ bridge?.onPresence((value) => {
   state.attention = value.attention
   if (value.mood !== 'idle' || value.attention) lastActive = performance.now()
 })
+// Look targets arrive a few times a second; the eye eases toward them so it moves like an eye, not a pointer.
+const target = { x: 0, y: 0 }
 bridge?.onLook((value) => {
-  state.lookX = value.x
-  state.lookY = value.y
+  target.x = value.x
+  target.y = value.y
 })
 
 function draw() {
@@ -52,8 +54,10 @@ function draw() {
     }
   }
 
-  let lookX = state.lookX
-  let lookY = state.lookY
+  state.lookX += (target.x - state.lookX) * 0.35
+  state.lookY += (target.y - state.lookY) * 0.35
+  let lookX = Math.round(state.lookX * 20) / 20
+  let lookY = Math.round(state.lookY * 20) / 20
   if (state.mood === 'thinking' && !reduced) {
     // Thinking: the eye darts, as if reading.
     lookX = Math.sin(seconds * 3.1) * 0.75

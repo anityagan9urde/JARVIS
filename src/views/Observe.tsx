@@ -46,6 +46,16 @@ export function Observe() {
 
   async function captureCamera() {
     setError('')
+    // When watching is on, the camera belongs to the perception process. Ask it for a frame.
+    try {
+      const shared = await api.perceptionFrame()
+      setImage(shared.image)
+      setLabel('Camera')
+      setAnswer('')
+      return
+    } catch {
+      // Watching is off: open the camera directly for one frame.
+    }
     try {
       await window.jarvis?.grantMedia('video')
       const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false })

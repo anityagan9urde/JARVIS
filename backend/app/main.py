@@ -21,6 +21,9 @@ from .agent import builtin as agent_builtin, loop as agent_loop, transcript
 from .paths import data_dir
 from .weather import service as weather
 from . import feeds
+from .music.host import MusicHost
+from .perception import greeting as greeting_words
+from .perception.manager import Perception, load_settings as perception_settings
 
 
 def now() -> str:
@@ -374,9 +377,16 @@ async def lifespan(app: FastAPI):
     jobs = [asyncio.create_task(scheduler()), asyncio.create_task(ledger_sampler())]
     if os.environ.get("JARVIS_BACKGROUND_FETCH", "1") != "0":
         jobs.append(asyncio.create_task(weather.loop(db_session, weather_alert)))
+    # Watching and music start in the background: the first start may download models.
+    senses = asyncio.create_task(asyncio.to_thread(start_senses))
     try:
         yield
     finally:
+        senses.cancel()
+        try:
+            await asyncio.to_thread(stop_senses)
+        except RuntimeError:
+            stop_senses()  # the thread pool is already gone when the interpreter is exiting
         for job in jobs:
             job.cancel()
         for job in jobs:
@@ -867,3 +877,267 @@ async def feed_snapshot(feed_id: str):
         return await feeds.snapshot(_feed(feed_id))
     except feeds.FeedError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+# ---------------------------------------------------------------- senses: watching and music
+
+OLD_MOOD_MUSIC = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MoodMusic" / "MoodMusic"
+music = MusicHost(db_session, data_dir() / "moodmusic", OLD_MOOD_MUSIC)
+
+
+def perception_config() -> dict:
+    from . import models as model_files
+
+    music.migrate()
+    landmarker = model_files.path("face-landmarker")
+    emotion = model_files.path("emotion-enet-b0")
+    identity = model_files.path("face-identity")
+    old_settings = OLD_MOOD_MUSIC / "settings.json"
+    camera = 0
+    try:
+        import json as _json
+
+        camera = int(_json.loads(old_settings.read_text(encoding="utf-8")).get("camera_index", 0)) if old_settings.is_file() else 0
+    except (OSError, ValueError, TypeError):
+        camera = 0
+    return {
+        "camera_index": camera, "fps": 8, "sensitivity": music.sensitivity(), "data": music.data_paths(),
+        "models": {
+            "face_landmarker": str(landmarker / "face_landmarker.task"), "emotion": str(emotion / "enet_b0_8_va_mtl.onnx"),
+            "yunet": str(identity / "face_detection_yunet_2023mar.onnx"), "sface": str(identity / "face_recognition_sface_2021dec.onnx"),
+        },
+    }
+
+
+def compose_greeting(away_seconds: float | None) -> str:
+    with db_session() as connection:
+        tasks = rows(connection, "SELECT title FROM tasks WHERE status = 'open' ORDER BY priority, COALESCE(due_at, '9999') LIMIT 5")
+        upcoming = rows(connection, "SELECT title, scheduled_at FROM missions WHERE status = 'scheduled' ORDER BY scheduled_at LIMIT 1")
+        latest = weather.latest(connection)
+        text = greeting_words.compose(
+            datetime.now(), away_seconds, [task["title"] for task in tasks],
+            upcoming[0]["title"] if upcoming else None, latest.get("air") if latest.get("air_at") else None,
+        )
+        event(connection, "greeting", "Greeted the owner" + ("" if away_seconds is None else f" after {greeting_words.duration(away_seconds)} away"))
+    return text
+
+
+perception = Perception(db_session, config=perception_config, greeter=compose_greeting)
+perception.listeners.append(music.on_perception)
+music.force_mood = perception.force_mood
+
+
+def start_senses() -> None:
+    try:
+        music.start()
+    except Exception:
+        import logging
+        logging.exception("Mood music could not start")
+    try:
+        perception.start()
+    except Exception:
+        import logging
+        logging.exception("Watching could not start")
+
+
+def stop_senses() -> None:
+    perception.stop()
+    music.stop()
+
+
+class PerceptionSettings(BaseModel):
+    enabled: bool | None = None
+    camera_index: int | None = Field(default=None, ge=0, le=8)
+
+
+class EnrollRequest(BaseModel):
+    seconds: float = Field(default=8.0, ge=0.5, le=30.0)
+
+
+def _perception_view() -> dict:
+    state = perception.snapshot()
+    with db_session() as connection:
+        state["settings"] = perception_settings(connection)
+    state["cpu_percent"] = None
+    if state.get("pid"):
+        try:
+            import psutil
+
+            # The first reading of a process is always zero, so keep the handle between polls.
+            process = _process_handles.get(state["pid"])
+            if process is None:
+                _process_handles.clear()
+                process = _process_handles[state["pid"]] = psutil.Process(state["pid"])
+                process.cpu_percent(interval=None)
+            else:
+                state["cpu_percent"] = round(process.cpu_percent(interval=None) / (psutil.cpu_count() or 1), 2)
+        except Exception:
+            state["cpu_percent"] = None
+    return state
+
+
+_process_handles: dict = {}
+
+
+@app.get("/perception")
+def perception_status():
+    return _perception_view()
+
+
+@app.post("/perception/settings")
+async def perception_save(body: PerceptionSettings):
+    changes = body.model_dump(exclude_unset=True)
+    with db_session() as connection:
+        if "camera_index" in changes:
+            perception.set_camera(connection, changes["camera_index"])
+        if "enabled" in changes:
+            perception.set_enabled(connection, bool(changes["enabled"]))
+        enabled = perception_settings(connection)["enabled"]
+    if "camera_index" in changes or not enabled:
+        await asyncio.to_thread(perception.stop)
+    if enabled:
+        await asyncio.to_thread(perception.start)
+    return _perception_view()
+
+
+@app.post("/perception/pause")
+def perception_pause():
+    perception.pause()
+    return _perception_view()
+
+
+@app.post("/perception/resume")
+def perception_resume():
+    perception.resume()
+    return _perception_view()
+
+
+@app.post("/perception/toggle")
+def perception_toggle():
+    """For the global hotkey: pause if watching, resume if paused."""
+    state = perception.snapshot()
+    if state["running"]:
+        perception.resume() if state["paused"] else perception.pause()
+    return _perception_view()
+
+
+def _need_watching() -> None:
+    state = perception.snapshot()
+    if not state["running"] or state["paused"]:
+        raise HTTPException(409, "Watching is off. Turn it on in the Watching view first.")
+
+
+@app.get("/perception/frame")
+async def perception_frame():
+    _need_watching()
+    jpeg = await asyncio.to_thread(perception.frame)
+    if not jpeg:
+        raise HTTPException(503, "The camera has no picture right now.")
+    return {"image": "data:image/jpeg;base64," + base64.b64encode(jpeg).decode("ascii")}
+
+
+@app.post("/perception/enroll")
+async def perception_enroll(body: EnrollRequest):
+    _need_watching()
+    result = await asyncio.to_thread(perception.enroll, body.seconds)
+    if not result["ok"]:
+        raise HTTPException(422, result["detail"])
+    return result
+
+
+@app.delete("/perception/owner")
+def perception_forget_owner():
+    perception.forget_owner()
+    return _perception_view()
+
+
+@app.post("/perception/calibrate")
+def perception_calibrate():
+    _need_watching()
+    perception.calibrate()
+    return _perception_view()
+
+
+@app.post("/perception/greeting/{greeting_id}/ack")
+def perception_greeting_ack(greeting_id: str):
+    perception.ack_greeting(greeting_id)
+    return {"ok": True}
+
+
+class MusicSettings(BaseModel):
+    enabled: bool | None = None
+    mode: Literal["match", "lift"] | None = None
+
+
+class MusicControl(BaseModel):
+    action: Literal["play", "pause", "toggle", "skip", "previous", "auto_on", "auto_off"]
+
+
+class MusicFeel(BaseModel):
+    state: str = Field(min_length=1, max_length=40)
+
+
+class MusicVibe(BaseModel):
+    group: str = Field(min_length=1, max_length=40)
+
+
+class MusicDevice(BaseModel):
+    id: str = Field(min_length=1, max_length=200)
+
+
+def _music_call(function, *args):
+    try:
+        return function(*args)
+    except ValueError as exc:
+        raise HTTPException(409 if "off" in str(exc).lower() else 422, str(exc)) from exc
+
+
+@app.get("/music")
+def music_status():
+    return music.status()
+
+
+@app.post("/music/settings")
+async def music_save(body: MusicSettings):
+    if body.enabled is not None:
+        with db_session() as connection:
+            music.set_enabled(connection, body.enabled)
+        await asyncio.to_thread(music.start if body.enabled else music.stop)
+    if body.mode is not None:
+        _music_call(music.set_mode, body.mode)
+    return music.status()
+
+
+@app.post("/music/control")
+async def music_control(body: MusicControl):
+    await asyncio.to_thread(_music_call, music.control, body.action)
+    return music.status()
+
+
+@app.post("/music/feel")
+def music_feel(body: MusicFeel):
+    _music_call(music.not_how_i_feel, body.state)
+    return music.status()
+
+
+@app.post("/music/vibe")
+def music_vibe(body: MusicVibe):
+    _music_call(music.wrong_vibe, body.group)
+    return music.status()
+
+
+@app.get("/music/devices")
+async def music_devices():
+    return await asyncio.to_thread(_music_call, music.devices)
+
+
+@app.post("/music/device")
+async def music_device(body: MusicDevice):
+    await asyncio.to_thread(_music_call, music.set_device, body.id)
+    return music.status()
+
+
+@app.post("/music/login")
+def music_login():
+    music.login()
+    return music.status()

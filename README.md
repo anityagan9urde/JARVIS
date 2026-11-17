@@ -19,7 +19,7 @@ Prerequisites: Node 24, Python 3.12, and npm. Open this folder in VS Code, then 
 
     npm install
     py -3.12 -m venv .venv312
-    .\.venv312\Scripts\python.exe -m pip install --require-hashes -r backend\requirements.txt
+    .\.venv312\Scripts\python.exe -m pip install --no-deps --require-hashes -r backend\requirements.txt
     git config core.hooksPath scripts/hooks
     npm run build
     npm start
@@ -72,6 +72,18 @@ When the window is hidden or minimised, a small pixel eye sits in the bottom-rig
 | Hold the microphone | Talk instead of typing |
 
 Screenshots are in [docs/screens](docs/screens). `npm run e2e:shots` retakes them from the real app.
+
+## Watching, mood music and greetings
+
+The Watching view turns on the webcam. It is off until you switch it on, and Ctrl+Alt+P pauses or resumes it from anywhere.
+
+- **What it reads.** Your face state, such as focused, deep in thought, tired or stressed, using Mood Music's own tuned rules and your carried-over baselines. It also reads where your face is, so the corner eye follows you.
+- **Who it is.** Choose Learn my face once. JARVIS keeps a set of numbers from OpenCV's face recogniser, sealed on disk, never a picture. Until then, anyone at the desk counts as you.
+- **Greetings.** After 30 minutes or more away, JARVIS greets you aloud with how long you were gone, your first task, and the air. It never greets someone else once it knows your face.
+- **Privacy.** The camera runs in its own process at below-normal priority. Frames stay in that process's memory. A single picture leaves it only when you ask for one, and it is never written to disk.
+- **Mood music.** The Music view runs your Mood Music app's engine inside JARVIS, with your sorted library and Spotify login carried over. It is off until you turn it on. Close the standalone Mood Music app first, or the two will fight over the camera.
+
+The lock file is installed with `--no-deps` because `hsemotion-onnx` asks for `opencv-python`, which clashes with the `opencv-contrib-python` build MediaPipe needs.
 
 ## Air, weather and area cameras
 
