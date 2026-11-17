@@ -20,6 +20,7 @@ from . import benchmark, egress, ledger, llm, metrics, security, vault
 from .agent import builtin as agent_builtin, loop as agent_loop, transcript
 from .paths import data_dir
 from .weather import service as weather
+from . import feeds
 
 
 def now() -> str:
@@ -132,6 +133,7 @@ def setup_modules() -> None:
         agent_loop.setup(connection)
         weather.setup(connection)
         weather.apply_egress(weather.settings(connection))
+        feeds.apply_egress(connection)
 
 
 def rows(connection: sqlite3.Connection, query: str, args: tuple = ()) -> list[dict]:
@@ -815,3 +817,53 @@ async def weather_satellite(layer: str = "true_colour"):
         raise HTTPException(422, str(exc)) from exc
     except weather.WeatherUnavailable as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+class FeedCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    url: str = Field(min_length=1, max_length=2000)
+    page: str | None = Field(default=None, max_length=2000)
+
+
+def _feed(feed_id: str) -> dict:
+    with db_session() as connection:
+        found = next((item for item in feeds.listing(connection) if item["id"] == feed_id), None)
+    if found is None:
+        raise HTTPException(404, "No such feed")
+    return found
+
+
+@app.get("/feeds")
+def feed_list():
+    with db_session() as connection:
+        return feeds.listing(connection)
+
+
+@app.post("/feeds")
+async def feed_add(body: FeedCreate):
+    try:
+        connection = db()
+        try:
+            feed = await asyncio.to_thread(feeds.add, connection, body.name, body.url, body.page)
+            connection.commit()
+            return feed
+        finally:
+            connection.close()
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.delete("/feeds/{feed_id}")
+def feed_remove(feed_id: str):
+    with db_session() as connection:
+        if not feeds.remove(connection, feed_id):
+            raise HTTPException(404, "No such feed")
+    return {"ok": True}
+
+
+@app.get("/feeds/{feed_id}/snapshot")
+async def feed_snapshot(feed_id: str):
+    try:
+        return await feeds.snapshot(_feed(feed_id))
+    except feeds.FeedError as exc:
+        raise HTTPException(502, str(exc)) from exc
