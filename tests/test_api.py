@@ -1,4 +1,4 @@
-﻿import importlib
+import importlib
 import os
 import sys
 import tempfile
@@ -10,23 +10,15 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
+import support
+
 
 class JarvisApiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.temp = tempfile.TemporaryDirectory()
-        os.environ["JARVIS_DATA_DIR"] = cls.temp.name
-        os.environ["JARVIS_AUTH_TOKEN"] = "test-token"
-        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
-        cls.worker = importlib.import_module("app.main")
-        cls.client = TestClient(cls.worker.app)
-        cls.client.__enter__()
-        cls.headers = {"X-Jarvis-Token": "test-token"}
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.client.__exit__(None, None, None)
-        cls.temp.cleanup()
+        cls.worker = support.worker()
+        cls.client = support.client()
+        cls.headers = support.HEADERS
 
     def request(self, method, path, **kwargs):
         return self.client.request(method, path, headers=self.headers, **kwargs)

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Refuse commits that add something shaped like a secret.
+# Enable once per clone: git config core.hooksPath scripts/hooks
+
+patterns='-----BEGIN [A-Z ]*PRIVATE KEY-----|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9_-]{24,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|xox[baprs]-[A-Za-z0-9-]{10,}|(secret|token|password|passwd|api_?key)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][A-Za-z0-9+/_=-]{20,}["'"'"']'
+
+found=$(git diff --cached --no-color -U0 --diff-filter=ACM -- . ':(exclude)package-lock.json' ':(exclude)backend/requirements.txt' ':(exclude)scripts/hooks/pre-commit' \
+  | grep -E '^(\+\+\+ b/|\+[^+])' \
+  | awk '/^\+\+\+ b\//{file=substr($0,7); next} {print file": "substr($0,2)}' \
+  | grep -i -E -- "$patterns")
+
+if [ -n "$found" ]; then
+  echo "Commit refused: this looks like a secret." >&2
+  echo "$found" | cut -c1-160 >&2
+  echo "Remove it, or if it is a false positive commit with: git commit --no-verify" >&2
+  exit 1
+fi
+exit 0

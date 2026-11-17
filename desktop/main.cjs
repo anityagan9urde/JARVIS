@@ -1,6 +1,7 @@
-﻿const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, desktopCapturer, session } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, dialog, desktopCapturer, session } = require('electron')
 const { spawn } = require('node:child_process')
 const { randomBytes } = require('node:crypto')
+const net = require('node:net')
 const fs = require('node:fs')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
@@ -8,7 +9,7 @@ const { pathToFileURL } = require('node:url')
 const ROOT = path.resolve(__dirname, '..')
 const devMode = process.argv.includes('--dev')
 const distUrl = pathToFileURL(path.join(ROOT, 'dist') + path.sep).href
-const BACKEND_PORT = 8765
+let backendPort = 0
 const token = randomBytes(32).toString('hex')
 let backend = null
 let mainWindow = null
@@ -27,16 +28,29 @@ if (!app.requestSingleInstanceLock()) {
   })
 }
 
-function startBackend() {
-  const python = path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer()
+    probe.unref()
+    probe.on('error', reject)
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address()
+      probe.close(() => resolve(port))
+    })
+  })
+}
+
+async function startBackend() {
+  backendPort = await freePort()
+  const python = path.join(ROOT, '.venv312', 'Scripts', 'python.exe')
   if (!fs.existsSync(python)) {
-    throw new Error('Python environment missing. Run: python -m venv .venv and pip install -r backend/requirements.txt')
+    throw new Error('Python environment missing. Run: py -3.12 -m venv .venv312 and pip install --require-hashes -r backend/requirements.txt')
   }
   const dataPath = path.join(app.getPath('userData'), 'data')
   fs.mkdirSync(dataPath, { recursive: true })
   const logPath = path.join(app.getPath('userData'), 'worker.log')
   const log = fs.createWriteStream(logPath, { flags: 'a' })
-  backend = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(BACKEND_PORT), '--no-access-log'], {
+  backend = spawn(python, ['-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', String(backendPort), '--no-access-log'], {
     cwd: path.join(ROOT, 'backend'),
     env: { ...process.env, JARVIS_AUTH_TOKEN: token, JARVIS_DATA_DIR: dataPath },
     windowsHide: true,
@@ -52,7 +66,7 @@ function startBackend() {
 async function waitForBackend() {
   for (let attempt = 0; attempt < 50; attempt++) {
     try {
-      const response = await fetch('http://127.0.0.1:' + BACKEND_PORT + '/health', {
+      const response = await fetch('http://127.0.0.1:' + backendPort + '/health', {
         headers: { 'X-Jarvis-Token': token },
         signal: AbortSignal.timeout(500),
       })
@@ -155,7 +169,7 @@ ipcMain.handle('jarvis:request', async (event, method, apiPath, body) => {
   if (!['GET', 'POST', 'PATCH', 'DELETE'].includes(method) || typeof apiPath !== 'string' || !apiPath.startsWith('/') || apiPath.startsWith('//')) {
     throw new Error('Invalid local request')
   }
-  const response = await fetch('http://127.0.0.1:' + BACKEND_PORT + apiPath, {
+  const response = await fetch('http://127.0.0.1:' + backendPort + apiPath, {
     method,
     headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -181,7 +195,7 @@ app.whenReady().then(async () => {
     callback(approved)
   })
   try {
-    startBackend()
+    await startBackend()
     await waitForBackend()
     createWindow()
     createTray()

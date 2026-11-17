@@ -1,0 +1,93 @@
+[
+  {
+    "model": "qwen3.5:9b",
+    "error": null,
+    "passed": 65,
+    "total": 66,
+    "failed": [
+      "hard-typos"
+    ],
+    "details": [
+      {
+        "id": "hard-typos",
+        "calls": null,
+        "text": "error: HTTP Error 500: Internal Server Error"
+      }
+    ],
+    "load_seconds": 5.6,
+    "vram_mb": 6681,
+    "gpu_percent": 100,
+    "hard_total": 32,
+    "hard_passed": 31,
+    "tokens_per_second": 74.7,
+    "mean_seconds": 1.09
+  },
+  {
+    "model": "gemma4:12b",
+    "error": null,
+    "passed": 66,
+    "total": 66,
+    "failed": [],
+    "details": [],
+    "load_seconds": 16.4,
+    "vram_mb": 9197,
+    "gpu_percent": 100,
+    "hard_total": 32,
+    "hard_passed": 32,
+    "tokens_per_second": 124.7,
+    "mean_seconds": 0.81
+  },
+  {
+    "model": "qwen3.5:4b",
+    "error": null,
+    "passed": 64,
+    "total": 66,
+    "failed": [
+      "hard-remember-and-task",
+      "hard-long-job"
+    ],
+    "details": [
+      {
+        "id": "hard-remember-and-task",
+        "calls": [
+          {
+            "name": "recall",
+            "arguments": {
+              "query": "tea over coffee preference"
+            }
+          },
+          {
+            "name": "create_task",
+            "arguments": {
+              "title": "Buy tea"
+            }
+          }
+        ],
+        "text": "I've remembered your preference for tea over coffee, and I've added a task to buy tea to your list."
+      },
+      {
+        "id": "hard-long-job",
+        "calls": [
+          {
+            "name": "recall",
+            "arguments": {
+              "query": "project notes"
+            }
+          },
+          {
+            "name": "list_tasks",
+            "arguments": {}
+          }
+        ],
+        "text": "I've checked your memory for project notes and also looked at your tasks. However, I don't see any specific contradictions or detailed notes in either of these "
+      }
+    ],
+    "load_seconds": 3.6,
+    "vram_mb": 4059,
+    "gpu_percent": 100,
+    "hard_total": 32,
+    "hard_passed": 30,
+    "tokens_per_second": 118.4,
+    "mean_seconds": 0.75
+  }
+]
