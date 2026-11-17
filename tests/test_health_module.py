@@ -78,6 +78,7 @@ class ModuleTests(unittest.TestCase):
         self.feed(20 * 60 + 10, gaze_on=0.95)
         fired_at = self.health.snapshot()["nudges"][0]["at"]
         again = HealthModule(self.connect, clock=self.clock, run=lambda work: work())
+        again.snapshot()
         self.assertAlmostEqual(again.checks["eyestrain"].next_at, fired_at + again.checks["eyestrain"].cooldown_s)
         self.assertEqual(again._last_nudge, fired_at)
 

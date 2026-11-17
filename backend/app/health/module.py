@@ -65,23 +65,37 @@ class HealthModule:
         self._aqi: float | None = None
         self._air_checked = 0.0
         self._minute = self._new_minute(clock())
-        with connect() as connection:
-            store.setup(connection)
-            self._settings = {**_default_settings(), **(vault.get(connection, SETTINGS_KEY) or {})}
-            last = store.last_nudges(connection)
-        for name, at in last.items():
-            if name in self.checks:
-                self.checks[name].next_at = at + self.checks[name].cooldown_s
-        self._last_nudge = max(last.values(), default=0.0)
-        self._apply_settings()
+        self._settings = _default_settings()
+        self._last_nudge = 0.0
+        self._loaded = False
+
+    def _load(self) -> None:
+        """Read settings and past nudges on first use: the worker builds its tables after this object exists."""
+        if self._loaded:
+            return
+        with self._lock:
+            if self._loaded:
+                return
+            with self.connect() as connection:
+                store.setup(connection)
+                self._settings = {**_default_settings(), **(vault.get(connection, SETTINGS_KEY) or {})}
+                last = store.last_nudges(connection)
+            for name, at in last.items():
+                if name in self.checks:
+                    self.checks[name].next_at = at + self.checks[name].cooldown_s
+            self._last_nudge = max(last.values(), default=0.0)
+            self._loaded = True
+            self._apply_settings()
 
     # ------------------------------------------------------------ settings
 
     def settings(self) -> dict:
+        self._load()
         with self._lock:
             return {**self._settings, "checks": dict(self._settings["checks"])}
 
     def save_settings(self, connection, changes: dict) -> dict:
+        self._load()
         with self._lock:
             merged = {**self._settings}
             if "checks" in changes:
@@ -103,10 +117,12 @@ class HealthModule:
         self._arm(self.clock())
 
     def on(self, name: str) -> bool:
+        self._load()
         check = self.checks[name]
         return bool(self._settings["checks"].get(name, check.default_on))
 
     def armed(self, now: float | None = None) -> bool:
+        self._load()
         if self._settings.get("keep_awake"):
             return True
         schedule = self._settings.get("schedule")
@@ -128,6 +144,7 @@ class HealthModule:
     # ------------------------------------------------------------ input
 
     def on_perception(self, kind: str, event: dict) -> None:
+        self._load()
         now = self.clock()
         with self._lock:
             if kind == "body":
@@ -159,6 +176,7 @@ class HealthModule:
                 self._absent(now)
 
     def on_air(self, aqi: float | None) -> None:
+        self._load()
         now = self.clock()
         with self._lock:
             self._aqi = aqi
@@ -169,6 +187,7 @@ class HealthModule:
 
     def tick(self) -> None:
         """Called every few seconds: presence timeout, schedule, fall timeout, minute records, air."""
+        self._load()
         now = self.clock()
         with self._lock:
             if self._present and (self._last_face is None or now - self._last_face > PRESENT_TIMEOUT_S):
@@ -195,6 +214,7 @@ class HealthModule:
     # ------------------------------------------------------------ signals
 
     def _signal(self, name: str, signal: Signal, now: float) -> None:
+        self._load()
         check = self.checks[name]
         if signal.kind == "nudge":
             if not self._present:
@@ -239,6 +259,7 @@ class HealthModule:
             store.event(connection, reason, "alarm_end", text, now)
 
     def stop_alarm(self) -> None:
+        self._load()
         now = self.clock()
         with self._lock:
             if self.alarm is None and self.fall is None:
@@ -249,6 +270,7 @@ class HealthModule:
             self._end_alarm(now, "Stopped by hand.")
 
     def ack(self, nudge_id: str) -> None:
+        self._load()
         with self._lock:
             self._nudges = [nudge for nudge in self._nudges if nudge["id"] != nudge_id]
 
@@ -276,6 +298,7 @@ class HealthModule:
 
     def reply(self, text: str) -> bool:
         """The owner said or typed something while the fall question is open. True if it answers it."""
+        self._load()
         with self._lock:
             if not self.fall or self.fall["stage"] not in ("confirming", "asking", "alarm") or not FINE.search(text or ""):
                 return False
@@ -283,6 +306,7 @@ class HealthModule:
             return True
 
     def fall_ok(self) -> None:
+        self._load()
         with self._lock:
             if self.fall:
                 self._resolve_fall(self.clock(), "You said you are fine.")
@@ -297,6 +321,7 @@ class HealthModule:
     # ------------------------------------------------------------ posture and pulse
 
     def learn_posture(self) -> bool:
+        self._load()
         posture = self.checks.get("posture")
         now = self.clock()
         with self._lock:
@@ -347,6 +372,7 @@ class HealthModule:
                     store.reading(connection, metric, mean(minute[metric]), at)
 
     def trends(self, days: int = 14) -> list[dict]:
+        self._load()
         today = date.fromtimestamp(self.clock())
         first_day = today - timedelta(days=days - 1)
         since = datetime.combine(first_day, datetime.min.time()).timestamp()
@@ -376,6 +402,7 @@ class HealthModule:
     # ------------------------------------------------------------ views and data
 
     def snapshot(self) -> dict:
+        self._load()
         now = self.clock()
         with self._lock:
             return {
@@ -395,10 +422,12 @@ class HealthModule:
             }
 
     def recent_events(self, hours: float = 24.0) -> list[dict]:
+        self._load()
         with self.connect() as connection:
             return store.events_since(connection, self.clock() - hours * 3600)
 
     def export(self) -> dict:
+        self._load()
         with self.connect() as connection:
             return {
                 "exported_at": self.clock(),
@@ -408,6 +437,7 @@ class HealthModule:
             }
 
     def wipe(self) -> None:
+        self._load()
         with self._lock:
             with self.connect() as connection:
                 store.wipe(connection)
