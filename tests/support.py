@@ -18,6 +18,7 @@ os.environ["JARVIS_DATA_DIR"] = _temp.name
 os.environ["JARVIS_AUTH_TOKEN"] = TOKEN
 os.environ["JARVIS_VAULT_KEY"] = base64.b64encode(bytes(range(32))).decode()
 os.environ.pop("OLLAMA_HOST", None)
+os.environ["JARVIS_BACKGROUND_FETCH"] = "0"  # tests never reach the network
 if str(ROOT / "backend") not in sys.path:
     sys.path.insert(0, str(ROOT / "backend"))
 

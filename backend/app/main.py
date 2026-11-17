@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from . import benchmark, egress, ledger, llm, metrics, security, vault
 from .agent import builtin as agent_builtin, loop as agent_loop, transcript
 from .paths import data_dir
+from .weather import service as weather
 
 
 def now() -> str:
@@ -129,6 +130,8 @@ def setup_modules() -> None:
         benchmark.setup(connection)
         transcript.setup(connection)
         agent_loop.setup(connection)
+        weather.setup(connection)
+        weather.apply_egress(weather.settings(connection))
 
 
 def rows(connection: sqlite3.Connection, query: str, args: tuple = ()) -> list[dict]:
@@ -256,6 +259,9 @@ def mission_output(connection: sqlite3.Connection, kind: str) -> str:
     if kind == "briefing":
         lines = ["Daily briefing", "", f"Active goals: {active_goal_count}", f"Open tasks: {open_count}", ""]
         lines += ["Focus:"] + ([f"- {item['title']}" for item in tasks[:3]] or ["- No open tasks"])
+        outside = weather.briefing_line(connection)
+        if outside:
+            lines += ["", outside]
     else:
         due_count = connection.execute(
             "SELECT COUNT(*) FROM tasks WHERE status = 'open' AND due_at <= ?", (now(),)
@@ -322,6 +328,11 @@ def execute_mission(mission_id: str, force: bool = False) -> dict | None:
 LEDGER_INTERVAL_SECONDS = 30
 
 
+def weather_alert(alert: dict) -> None:
+    with db_session() as connection:
+        event(connection, "weather", alert["text"])
+
+
 async def ledger_sampler() -> None:
     last_prune = 0.0
     while True:
@@ -359,6 +370,8 @@ async def lifespan(app: FastAPI):
     setup_db()
     setup_modules()
     jobs = [asyncio.create_task(scheduler()), asyncio.create_task(ledger_sampler())]
+    if os.environ.get("JARVIS_BACKGROUND_FETCH", "1") != "0":
+        jobs.append(asyncio.create_task(weather.loop(db_session, weather_alert)))
     try:
         yield
     finally:
@@ -745,3 +758,60 @@ async def voice_prepare():
         if not model_files.present(name) and (task is None or task.done()):
             _downloads[name] = asyncio.create_task(model_files.ensure(name))
     return {"models": _voice_models()}
+
+
+class WeatherSettings(BaseModel):
+    name: str | None = Field(default=None, max_length=80)
+    lat: float | None = None
+    lon: float | None = None
+    own_sensor: str | None = Field(default=None, max_length=260)
+    keys: dict[str, str] | None = None
+
+
+@app.get("/weather")
+def weather_now():
+    with db_session() as connection:
+        return weather.latest(connection)
+
+
+@app.post("/weather/refresh")
+async def weather_refresh():
+    result = await weather.refresh(db_session)
+    for alert in result.pop("new_alerts"):
+        weather_alert(alert)
+    with db_session() as connection:
+        return weather.latest(connection)
+
+
+@app.get("/weather/settings")
+def weather_settings():
+    with db_session() as connection:
+        return weather.public_settings(connection)
+
+
+@app.post("/weather/settings")
+def weather_save_settings(body: WeatherSettings):
+    try:
+        with db_session() as connection:
+            weather.save_settings(connection, body.model_dump(exclude_none=True))
+            return weather.public_settings(connection)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.get("/weather/field")
+async def weather_field():
+    try:
+        return await weather.field(db_session)
+    except weather.WeatherUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc
+
+
+@app.get("/weather/satellite")
+async def weather_satellite(layer: str = "true_colour"):
+    try:
+        return await weather.satellite(db_session, layer)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except weather.WeatherUnavailable as exc:
+        raise HTTPException(503, str(exc)) from exc

@@ -86,6 +86,9 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
             vault.setup(connection)
             service.setup(connection)
         service.reset_memory()
+        import shutil
+        from app import paths
+        shutil.rmtree(paths.subdir("weather"), ignore_errors=True)
 
     def tearDown(self):
         egress.ALLOWED_HOSTS.clear()
@@ -219,7 +222,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_satellite_is_cached_on_disk(self):
         calls = []
-        jpeg = b"\xff\xd8\xff\xe0fake-jpeg"
+        jpeg = b"\xff\xd8\xff\xe0" + b"x" * 9000
 
         def handler(request):
             calls.append(str(request.url))
@@ -236,6 +239,26 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await service.satellite(self.connect, "../../etc", client_factory=factory, now=lambda: T0)
 
+    async def test_satellite_skips_blank_layers_and_days(self):
+        asked = []
+
+        def handler(request):
+            url = str(request.url)
+            asked.append(url)
+            real = "MODIS_Terra" in url and "TIME=2026-11-15" in url
+            return httpx.Response(200, content=b"\xff\xd8" + (b"x" * 9000 if real else b"\x00" * 900), headers={"Content-Type": "image/jpeg"})
+
+        factory = lambda **kwargs: egress.client(transport=httpx.MockTransport(handler), **kwargs)
+        image = await service.satellite(self.connect, "true_colour", client_factory=factory, now=lambda: T0)
+        self.assertEqual(image["date"], "2026-11-15")
+        self.assertIn("Terra", image["source"])
+        self.assertIn("VIIRS_NOAA20", asked[0])
+
+    async def test_satellite_with_nothing_but_blanks(self):
+        factory = lambda **kwargs: egress.client(transport=httpx.MockTransport(lambda r: httpx.Response(200, content=b"\xff\xd8" + b"\x00" * 900, headers={"Content-Type": "image/jpeg"})), **kwargs)
+        with self.assertRaises(service.WeatherUnavailable):
+            await service.satellite(self.connect, "true_colour", client_factory=factory, now=lambda: T0)
+
     async def test_satellite_rejects_non_images(self):
         factory = lambda **kwargs: egress.client(transport=httpx.MockTransport(lambda r: httpx.Response(200, text="<xml>error</xml>", headers={"Content-Type": "text/xml"})), **kwargs)
         with self.assertRaises(service.WeatherUnavailable):
@@ -248,7 +271,7 @@ class ServiceTests(unittest.IsolatedAsyncioTestCase):
         await self.refresh()
         with self.connect() as connection:
             line = service.briefing_line(connection)
-        self.assertIn("India AQI 184", line)
+        self.assertIn("India AQI 166", line)  # PM2.5 80 on the Indian scale
         self.assertIn("30", line)
         self.assertIn("80%", line)
 
