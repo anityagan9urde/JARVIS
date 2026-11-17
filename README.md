@@ -42,10 +42,36 @@ The task and goal commands work without Ollama.
     npm run test:frontend
     npm run check:agent
     npm run e2e:voice
+    npm run e2e:shots
     npm run audit:backend
     npm audit
 
 The design is in [docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.md](docs/superpowers/specs/2026-11-16-jarvis-living-agent-design.md). The earlier product plan is in [docs/PRODUCT_PLAN.md](docs/PRODUCT_PLAN.md).
+
+## The interface
+
+JARVIS has two layouts over the same live state. Press F2 to switch.
+
+- **Flow.** The orb rests in the centre. Today's work fades in on the left and the conversation sits on the right. When JARVIS shows you something, the orb glides to the side. Nothing is outlined or boxed.
+- **Engine.** JARVIS as services, queues and events: a service table, the live stream of turns and tool calls, and a command line. Dense, monospace, keyboard driven.
+
+The orb draws what JARVIS is doing: idle, listening, thinking, speaking or alert. It swells with the loudness of its own voice.
+
+When the window is hidden or minimised, a small pixel eye sits in the bottom-right corner. It fades almost away when nothing needs you, turns solid when JARVIS is working or waiting for an approval, and opens the window when clicked.
+
+| Key or command | What it does |
+|---|---|
+| F2, `:flow`, `:engine` | Switch layout |
+| Ctrl+K | Go to the command line |
+| Esc, `:hide` | Put away what is showing |
+| `:show tasks` | Show a view: today, tasks, goals, missions, activity, stats, observe |
+| `:mode plan` | Change how JARVIS works: ask, plan, careful |
+| `:approve`, `:deny` | Answer a waiting approval |
+| `:voice on` | Speak replies aloud |
+| `:new` | Start a new conversation |
+| Hold the microphone | Talk instead of typing |
+
+Screenshots are in [docs/screens](docs/screens). `npm run e2e:shots` retakes them from the real app.
 
 ## The agent
 

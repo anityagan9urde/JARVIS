@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('jarvis', {
   grantMedia: (kind) => ipcRenderer.invoke('jarvis:grant-media', kind),
   listCaptureSources: () => ipcRenderer.invoke('jarvis:list-capture-sources'),
   captureSource: (id) => ipcRenderer.invoke('jarvis:capture-source', id),
+  presence: (value) => ipcRenderer.send('jarvis:presence', value),
   e2e: process.argv.includes('--jarvis-e2e'),
 })
 

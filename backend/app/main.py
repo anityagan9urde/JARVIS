@@ -672,6 +672,16 @@ async def agent_answer_approval(approval_id: str, body: ApprovalAnswer):
     return result.as_dict()
 
 
+@app.post("/agent/sessions")
+def agent_new_session():
+    return {"id": agent().new_session()}
+
+
+@app.get("/agent/sessions/{session_id}/live")
+def agent_live(session_id: str):
+    return agent().live(session_id)
+
+
 @app.get("/agent/sessions")
 def agent_sessions(limit: int = 20):
     with db_session() as connection:

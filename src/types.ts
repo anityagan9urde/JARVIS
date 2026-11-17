@@ -80,3 +80,26 @@ export type SystemStatus = {
   codex_available: boolean
 }
 
+
+export type LiveState = { busy: boolean; text: string; steps: AgentStep[]; phase: string; tool: string | null }
+
+export type Ledger = {
+  sample: {
+    ts: string
+    gpu: { name: string; vram_total_mb: number; vram_used_mb: number; util: number; temp_c: number | null; power_w: number | null } | null
+    cpu_percent: number
+    ram_used_mb: number
+    ram_total_mb: number
+    disk_free_gb: number
+    worker_cpu_percent: number
+    worker_rss_mb: number
+  }
+  budget: { vram_mb: Record<string, number>; cpu_percent_avg: number }
+}
+
+export type MetricPoint = { ts: string; value: number; tags: Record<string, string> }
+
+export type VoiceStatus = {
+  speech: { device: string | null; model: string; loaded: boolean }
+  models: Record<string, string>
+}

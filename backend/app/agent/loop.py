@@ -90,8 +90,28 @@ class Agent:
         self.connect = connect
         self.ask = ask
         self.model = model
+        self._live: dict[str, dict] = {}
 
     # ---------- public ----------
+
+    def new_session(self) -> str:
+        with self.connect() as connection:
+            return transcript.start(connection)
+
+    def live(self, session_id: str) -> dict:
+        """What the agent is doing in this session right now, for the interface to poll."""
+        current = self._live.get(session_id)
+        if current is None:
+            return {"busy": False, "text": "", "steps": [], "phase": "idle", "tool": None}
+        return {**current, "steps": list(current["steps"])}
+
+    def _mark(self, state: dict, **changes) -> None:
+        entry = self._live.setdefault(state["session_id"], {"busy": True, "text": "", "steps": state["steps"], "phase": "thinking", "tool": None})
+        entry["steps"] = state["steps"]
+        entry.update(changes)
+
+    def _unmark(self, state: dict) -> None:
+        self._live.pop(state["session_id"], None)
 
     async def turn(
         self, session_id: str | None, text: str, *, mode: str = "ask", tools: set[str] | None = None,
@@ -134,6 +154,8 @@ class Agent:
             messages = self._load(connection, row[0])
         state, calls = saved["state"], saved["calls"]
         state["started"] = time.time()
+        self._live.pop(state["session_id"], None)
+        self._mark(state, busy=True, phase="thinking", tool=None, text="")
         first = calls[0]
         tool = self.registry.get(first["name"])
         if approve and tool is not None:
@@ -169,6 +191,7 @@ class Agent:
 
     async def _run(self, state: dict, messages: list[dict]) -> TurnResult:
         nudge = None
+        self._mark(state, busy=True, phase="thinking", tool=None, text="")
         while state["step"] < state["max_steps"]:
             messages = await self._compact(state, messages)
             offered = [] if state["no_tools"] else self._offered(state)
@@ -208,7 +231,14 @@ class Agent:
         outgoing = [{"role": "system", "content": self._system(state["mode"])}, *messages]
         if nudge:
             outgoing.append({"role": "user", "content": nudge})
-        kwargs = {"tools": offered or None, "options": {"temperature": 0.2}, "timeout": 180.0}
+        self._mark(state, busy=True, phase="thinking", tool=None, text="")
+
+        def on_text(piece: str) -> None:
+            entry = self._live.get(state["session_id"])
+            if entry is not None:
+                entry["text"] += piece
+
+        kwargs = {"tools": offered or None, "options": {"temperature": 0.2}, "timeout": 180.0, "on_text": on_text}
         if self.model:
             kwargs["model"] = self.model
         async with gpu.slot(state["priority"]):
@@ -291,6 +321,7 @@ class Agent:
 
     async def _invoke(self, state: dict, tool: Tool, arguments: dict) -> tuple[bool, str, float]:
         started = time.perf_counter()
+        self._mark(state, phase="tool", tool=tool.name, text="")
         if tool.tier == "client" or tool.handler is None:
             return True, "ok", 0.0
         try:
@@ -318,6 +349,7 @@ class Agent:
     def _pause(self, state: dict, calls: list[dict], tool: Tool, arguments: dict, reason: str) -> TurnResult:
         approval_id = uuid.uuid4().hex
         saved = {"state": state, "calls": calls, "arguments": arguments, "reason": reason}
+        self._live[state["session_id"]] = {"busy": False, "text": "", "steps": [], "phase": "approval", "tool": tool.name}
         with self.connect() as connection:
             connection.execute(
                 "INSERT INTO agent_approvals (id, session_id, status, blob, created_at) VALUES (?, ?, 'pending', ?, ?)",
@@ -370,6 +402,7 @@ class Agent:
 
     def _finish(self, state: dict, messages: list[dict], status: str, reply: str, save: bool = True) -> TurnResult:
         answer = reply.strip()
+        self._unmark(state)
         if save:
             self._save(state, messages, {"role": "assistant", "content": answer})
         with self.connect() as connection:

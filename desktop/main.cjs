@@ -8,13 +8,15 @@ const { pathToFileURL } = require('node:url')
 
 const ROOT = path.resolve(__dirname, '..')
 const devMode = process.argv.includes('--dev')
-const e2eVoice = process.env.JARVIS_E2E === 'voice'
+const e2eMode = process.env.JARVIS_E2E || ''
+const { createEye } = require('./eye.cjs')
 const distUrl = pathToFileURL(path.join(ROOT, 'dist') + path.sep).href
 let backendPort = 0
 const token = randomBytes(32).toString('hex')
 let backend = null
 let mainWindow = null
 let tray = null
+let eye = null
 let quitting = false
 let mediaGrant = { kind: '', until: 0 }
 
@@ -89,7 +91,7 @@ function createWindow() {
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
-      additionalArguments: e2eVoice ? ['--jarvis-e2e'] : [],
+      additionalArguments: e2eMode ? ['--jarvis-e2e'] : [],
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -108,10 +110,13 @@ function createWindow() {
       const result = await mainWindow.webContents.executeJavaScript("window.jarvis?.request('GET', '/health')")
       if (!result?.ok) throw new Error('Local bridge did not return a health result')
       console.log('JARVIS UI and local worker ready')
-      if (e2eVoice) {
-        // Self-test for scripts/e2e-voice.mjs: runs muted, prints one line, quits.
-        const report = await mainWindow.webContents.executeJavaScript('window.__jarvisVoiceSelfTest()')
-        console.log('E2E_RESULT ' + JSON.stringify(report))
+      if (e2eMode) {
+        // Self-tests for the end-to-end scripts. They print one result line and quit.
+        try {
+          await require('./e2e.cjs').run(e2eMode, { mainWindow, eye })
+        } catch (error) {
+          console.log('E2E_RESULT ' + JSON.stringify({ error: String(error) }))
+        }
         quitting = true
         app.quit()
       }
@@ -127,6 +132,18 @@ function createWindow() {
       mainWindow.hide()
     }
   })
+  // While the main window is away, JARVIS lives on as the corner eye.
+  mainWindow.on('hide', () => eye?.appear())
+  mainWindow.on('minimize', () => eye?.appear())
+  mainWindow.on('show', () => eye?.vanish())
+  mainWindow.on('restore', () => eye?.vanish())
+}
+
+function openMain() {
+  if (!mainWindow) return
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
 }
 
 function createTray() {
@@ -134,11 +151,11 @@ function createTray() {
   tray = new Tray(icon)
   tray.setToolTip('JARVIS')
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Open JARVIS', click: () => { mainWindow.show(); mainWindow.focus() } },
+    { label: 'Open JARVIS', click: openMain },
     { type: 'separator' },
     { label: 'Quit', click: () => { quitting = true; app.quit() } },
   ]))
-  tray.on('double-click', () => { mainWindow.show(); mainWindow.focus() })
+  tray.on('double-click', openMain)
 }
 
 function requestTimeout(apiPath) {
@@ -154,6 +171,10 @@ function requestTimeout(apiPath) {
 function trustedSender(event) {
   if (event.sender !== mainWindow?.webContents) throw new Error('Invalid window')
 }
+
+ipcMain.on('jarvis:presence', (event, value) => {
+  if (event.sender === mainWindow?.webContents) eye?.setPresence(value)
+})
 
 ipcMain.handle('jarvis:grant-media', (event, kind) => {
   trustedSender(event)
@@ -222,6 +243,7 @@ app.whenReady().then(async () => {
     await waitForBackend()
     createWindow()
     createTray()
+    eye = createEye({ root: ROOT, devMode, distUrl, openMain, quit: () => { quitting = true; app.quit() } })
   } catch (error) {
     dialog.showErrorBox('JARVIS could not start', String(error))
     quitting = true

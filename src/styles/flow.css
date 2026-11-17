@@ -1,0 +1,137 @@
+/* Flow: everything emerges from the dark and fades at its margins. The orb is the light. */
+
+.flow {
+  position: relative;
+  height: 100%;
+  --orb-x: 50%;
+  --orb-y: 45%;
+  --orb-size: min(78vh, 60vw);
+  --glide: 0.85s cubic-bezier(0.62, 0, 0.18, 1);
+  transition: --orb-x var(--glide), --orb-y var(--glide), --orb-size var(--glide);
+  background:
+    radial-gradient(circle at var(--orb-x) var(--orb-y),
+      rgba(255, 154, 46, calc(0.115 + var(--orb-level) * 0.14)) 0%,
+      rgba(255, 154, 46, 0.045) 26%,
+      rgba(255, 154, 46, 0) 56%),
+    var(--night);
+}
+.flow[data-showing='yes'] { --orb-x: 84%; --orb-y: 27%; --orb-size: min(44vh, 33vw); }
+html[data-mood='listening'] .flow {
+  background:
+    radial-gradient(circle at var(--orb-x) var(--orb-y), rgba(143, 195, 224, 0.12) 0%, rgba(143, 195, 224, 0.04) 26%, rgba(143, 195, 224, 0) 56%),
+    var(--night);
+}
+html[data-mood='alert'] .flow {
+  background:
+    radial-gradient(circle at var(--orb-x) var(--orb-y), rgba(255, 75, 58, 0.2) 0%, rgba(255, 75, 58, 0.05) 26%, rgba(255, 75, 58, 0) 56%),
+    var(--night);
+}
+
+.flow-orb {
+  position: absolute; left: var(--orb-x); top: var(--orb-y);
+  width: var(--orb-size); height: var(--orb-size);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 0;
+}
+.flow-content, .flow-talk, .flow-command { z-index: 1; }
+
+/* ---------- top line ---------- */
+
+.flow-top {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 2;
+  display: flex; align-items: baseline; gap: 4ch;
+  padding: 24px 38px 0;
+  font-size: 13.5px; color: var(--ash);
+}
+.wordmark { font-weight: 500; letter-spacing: 0.14em; color: var(--filament); }
+.flow-top nav { display: flex; flex-wrap: wrap; gap: 0.2em 2.6ch; }
+.flow-top button { color: var(--ash); transition: color 0.2s; }
+.flow-top button:hover { color: var(--bone); }
+.flow-top button[aria-pressed='true'] { color: var(--filament); }
+.flow-settings { margin-left: auto; display: flex; gap: 2.6ch; white-space: nowrap; }
+.flow-settings time { color: var(--bone); font-variant-numeric: tabular-nums; }
+
+/* ---------- content, to the left of the orb ---------- */
+
+.flow-content {
+  position: absolute; top: 84px; bottom: 112px; left: 38px;
+  width: 27%;
+  overflow-y: auto; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 84%, transparent 100%);
+  padding-top: 4vh;
+  animation: arrive 0.6s ease both;
+}
+.flow-content::-webkit-scrollbar { display: none; }
+.flow[data-showing='yes'] .flow-content { width: 60%; }
+@keyframes arrive { from { opacity: 0; transform: translateX(-10px); } }
+
+.glance { display: flex; flex-direction: column; gap: 6px; padding-top: 9vh; }
+.glance-date { color: var(--ash); font-size: 13.5px; }
+.glance h1 { font-size: clamp(30px, 3.1vw, 46px); font-weight: 300; letter-spacing: -0.015em; margin-bottom: 4vh; }
+.glance-lead { color: var(--ash); font-size: 13.5px; }
+.glance-focus { font-size: clamp(19px, 1.7vw, 25px); font-weight: 300; line-height: 1.3; overflow-wrap: anywhere; }
+.glance-rest { display: flex; flex-direction: column; gap: 7px; margin-top: 2.4vh; font-size: 15px; }
+/* Further down the list is further from now: each line recedes. */
+.glance-rest li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--bone); }
+.glance-rest li:nth-child(1) { opacity: 0.72; }
+.glance-rest li:nth-child(2) { opacity: 0.54; }
+.glance-rest li:nth-child(3) { opacity: 0.38; }
+.glance-rest li:nth-child(4) { opacity: 0.25; }
+.glance-more { color: var(--ash); font-size: 12.5px; opacity: 0.6; }
+.glance-next { color: var(--ash); font-size: 13.5px; margin-top: 4vh; }
+
+/* ---------- what was said, to the right of the orb ---------- */
+
+.flow-talk {
+  position: absolute; left: 70%; right: 38px; top: 20%; bottom: 120px;
+  display: flex; flex-direction: column; justify-content: center;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
+  transition: top var(--glide), left var(--glide);
+}
+.flow[data-showing='yes'] .flow-talk { left: 69%; top: 46%; justify-content: flex-start; padding-top: 3vh; }
+
+.talk { display: flex; flex-direction: column; gap: 10px; }
+.talk-empty p { color: var(--ash); font-size: 15px; }
+.talk-asked { color: var(--tide); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.talk-reply {
+  font-size: clamp(17px, 1.45vw, 22px); font-weight: 300; line-height: 1.45;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  max-height: 42vh; overflow-y: auto; scrollbar-width: none;
+}
+.talk-reply::-webkit-scrollbar { display: none; }
+.flow[data-showing='yes'] .talk-reply { font-size: 16px; max-height: 30vh; }
+.talk-steps { display: flex; flex-direction: column; gap: 3px; color: var(--ash); font-size: 12.5px; }
+.talk-steps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk-steps li.failed { color: var(--flare); white-space: normal; }
+.talk-past { opacity: 0.32; margin-bottom: 8px; }
+.talk-past .talk-asked { font-size: 12.5px; }
+.talk-past .talk-reply { font-size: 13.5px; font-weight: 400; max-height: 3em; overflow: hidden; }
+.talk-approval p { font-size: 16px; line-height: 1.45; }
+.talk-approval p + p { margin-top: 12px; display: flex; gap: 4ch; }
+.talk-approval button { color: var(--filament); font-weight: 500; }
+.talk-approval button.quiet { color: var(--ash); font-weight: 400; }
+.talk-approval button:hover { color: #fff; }
+
+/* ---------- the command line, under the orb ---------- */
+
+.flow-command {
+  position: absolute; left: 50%; bottom: 30px; transform: translateX(-50%);
+  width: min(700px, 60%);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.flow-command .problem { font-size: 13.5px; text-align: center; }
+.flow-command .command {
+  padding: 16px 14px 16px 30px;
+  /* A pool of light with no edge: it thins out in every direction. */
+  background: radial-gradient(ellipse closest-side at 50% 50%, rgba(233, 225, 210, 0.12) 0%, rgba(233, 225, 210, 0.06) 55%, rgba(233, 225, 210, 0) 100%);
+}
+.flow-command .command input { font-size: 17px; font-weight: 300; }
+.flow-command .command-suggestions { left: 30px; }
+
+/* ---------- views inside Flow ---------- */
+
+.flow .view { --view-gap: 18px; }
