@@ -512,7 +512,8 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 body = getattr(stage, "body", None)
                 if body is not None and t >= next_body:
                     next_body = t + BODY_EVERY_S
-                    emit({"kind": "body", **body(t)})
+                    # Presence comes from the face detector: too dark to read the eyes is not nobody there.
+                    emit({"kind": "body", **body(t), "face": face, "readable": bool(quality.ok)})
                 if pose is not None and t >= next_pose:
                     next_pose = t + POSE_EVERY_S
                     emit({"kind": "pose", **pose.process(frame, int(t * 1000))})

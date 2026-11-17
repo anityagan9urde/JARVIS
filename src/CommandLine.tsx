@@ -4,7 +4,8 @@ import { Mic } from 'lucide-react'
 import { complete, parse, type Parsed } from './commands'
 import type { Mode } from './conversation'
 import { record, TAP_HINT, type Recording } from './mic'
-import { conversation, setListening } from './session'
+import { api } from './api'
+import { conversation, healthState, setListening } from './session'
 import { useConversation } from './useJarvis'
 
 type Props = {
@@ -47,7 +48,12 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
     cursor.current = -1
     setText('')
     if (parsed.kind === 'local') onLocal(parsed)
-    else void conversation.send(parsed.text, mode)
+    else if (healthState.get()?.fall) {
+      // While JARVIS is asking whether you are all right, an answer goes there first.
+      const text = parsed.text
+      void api.healthReply(text).then((result) => { if (!result.answered) void conversation.send(text, mode) })
+        .catch(() => { void conversation.send(text, mode) })
+    } else void conversation.send(parsed.text, mode)
   }
 
   function onKey(event: KeyboardEvent<HTMLInputElement>) {

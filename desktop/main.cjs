@@ -95,6 +95,8 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      // The alarm and the health checks must keep running while the window is hidden in the tray.
+      backgroundThrottling: false,
     },
   })
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -171,6 +173,20 @@ function requestTimeout(apiPath) {
 function trustedSender(event) {
   if (event.sender !== mainWindow?.webContents) throw new Error('Invalid window')
 }
+
+let alarmOn = false
+ipcMain.on('jarvis:alarm', (event, on) => {
+  if (event.sender !== mainWindow?.webContents) return
+  if (on && !alarmOn) {
+    openMain()
+    mainWindow.setAlwaysOnTop(true, 'screen-saver')
+    mainWindow.flashFrame(true)
+  } else if (!on && alarmOn) {
+    mainWindow.setAlwaysOnTop(false)
+    mainWindow.flashFrame(false)
+  }
+  alarmOn = on === true
+})
 
 ipcMain.on('jarvis:presence', (event, value) => {
   if (event.sender === mainWindow?.webContents) eye?.setPresence(value)
@@ -259,6 +275,13 @@ app.whenReady().then(async () => {
     createTray()
     eye = createEye({ root: ROOT, devMode, distUrl, openMain, quit: () => { quitting = true; app.quit() } })
     // Pause or resume watching from anywhere, even when JARVIS is hidden.
+    // Stop the alarm from anywhere.
+    globalShortcut.register('CommandOrControl+Alt+S', () => {
+      fetch('http://127.0.0.1:' + backendPort + '/wellbeing/alarm/stop', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token }, body: '{}',
+        signal: AbortSignal.timeout(5000),
+      }).catch(() => undefined)
+    })
     globalShortcut.register('CommandOrControl+Alt+P', () => {
       fetch('http://127.0.0.1:' + backendPort + '/perception/toggle', {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token }, body: '{}',

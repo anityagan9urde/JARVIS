@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 
 import { api } from './api'
 import { presence } from './presence'
-import { conversation, gazeFor, layout, onDataChanged, onNotice, perceptionState, showing, voiceOn, weatherReport } from './session'
+import { startAlarm, stopAlarm } from './alarm'
+import { conversation, gazeFor, healthState, layout, onDataChanged, onNotice, perceptionState, showing, voiceOn, weatherReport } from './session'
 import type { AppState, Ledger, SystemStatus, VoiceStatus } from './types'
 import { speak } from './voice'
 
@@ -74,6 +75,50 @@ export function useJarvis() {
     return () => { alive = false; window.clearTimeout(timer) }
   }, [])
 
+  // Health: the alarm, the fall question and gentle nudges. Polled often while watching, so the alarm starts quickly.
+  useEffect(() => {
+    let alive = true
+    let timer = 0
+    const handled = new Set<string>()
+    const poll = async () => {
+      try {
+        const view = await api.wellbeing()
+        if (!alive) return
+        healthState.set(view)
+        if (view.alarm) {
+          void startAlarm().catch(() => undefined)
+          window.jarvis?.alarm?.(true)
+        } else {
+          stopAlarm()
+          window.jarvis?.alarm?.(false)
+        }
+        const ask = view.fall?.stage === 'asking' ? view.fall : null
+        if (ask?.ask_id && !handled.has(ask.ask_id)) {
+          handled.add(ask.ask_id)
+          window.jarvis?.alarm?.(true)
+          setNotice('Are you all right? Say or type "I\'m okay", or press I\'m all right.')
+          void speak('Are you all right? Say I am okay if you are.').catch(() => undefined)
+        }
+        for (const nudge of view.nudges) {
+          if (handled.has(nudge.id)) continue
+          handled.add(nudge.id)
+          setNotice(nudge.text)
+          presence.set({ note: nudge.text })
+          const done = () => { void api.ackNudge(nudge.id).catch(() => undefined) }
+          if (voiceOn.get() === 'on') void speak(nudge.text, { soft: true }).catch(() => undefined).finally(done)
+          else done()
+        }
+      } catch {
+        // The worker may be restarting; try again shortly.
+      }
+      const live = healthState.get()
+      const quick = live?.watching.running && !live.watching.paused
+      timer = window.setTimeout(poll, live?.alarm || live?.fall ? 1000 : quick ? 2000 : 8000)
+    }
+    void poll()
+    return () => { alive = false; window.clearTimeout(timer); stopAlarm() }
+  }, [])
+
   useEffect(() => {
     void refresh()
     refreshSystem()
@@ -123,6 +168,10 @@ export function useConversation() {
 
 export function usePerception() {
   return useSyncExternalStore(perceptionState.subscribe, perceptionState.get)
+}
+
+export function useHealth() {
+  return useSyncExternalStore(healthState.subscribe, healthState.get)
 }
 
 export function useLayout() {

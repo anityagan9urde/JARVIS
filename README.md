@@ -43,6 +43,8 @@ The task and goal commands work without Ollama.
     npm run check:agent
     npm run e2e:voice
     npm run e2e:shots
+    .\.venv312\Scripts\python.exe scripts\live-perception-check.py 1
+    .\.venv312\Scripts\python.exe scripts\live-health-check.py 1
     npm run audit:backend
     npm audit
 
@@ -84,6 +86,18 @@ The Watching view turns on the webcam. It is off until you switch it on, and Ctr
 - **Mood music.** The Music view runs your Mood Music app's engine inside JARVIS, with your sorted library and Spotify login carried over. It is off until you turn it on. Close the standalone Mood Music app first, or the two will fight over the camera.
 
 The lock file is installed with `--no-deps` because `hsemotion-onnx` asks for `opencv-python`, which clashes with the `opencv-contrib-python` build MediaPipe needs.
+
+## Health
+
+The Health view holds every check about your body. It needs watching to be on. Each check has its own switch, and nothing here is medical advice.
+
+- **Keep me awake.** When it is on, or inside the daily times you set, a loud synth alarm plays if your eyes stay closed for 30 seconds. It stops when your eyes open, with the Stop button, or with Ctrl+Alt+S from anywhere.
+- **Fall alert.** A fast drop of your upper body, then lying still, makes JARVIS take a second look with the local model, then ask aloud whether you are all right. Say or type "I'm okay", press the button, or come back into view. No answer in 30 seconds sounds the alarm. Nothing is sent outside the computer.
+- **Reminders.** Sitting for 50 minutes, 20 minutes of screen without looking away, two minutes of slouching against your own upright posture, signs of tiredness, ten minutes of tension, and unhealthy air outside. At most one reminder every five minutes, spoken softly when the voice is on.
+- **Pulse, experimental and off by default.** A 30 second reading from tiny colour changes in your face, using the POS method. It needs good light and stillness. Compare it with a fingertip oximeter or a watch before trusting it.
+- **Your data.** Numbers only, kept in their own tables. Save them as a file or delete them all from the Health view.
+
+In a dark room JARVIS can still tell you are at the desk, but it cannot read your eyes, so the eye checks and the wake-up alarm wait for better light.
 
 ## Air, weather and area cameras
 

@@ -46,17 +46,17 @@
 4. A nudge never repeats inside its cooldown, even across a worker restart of the camera process.
 5. A wipe removes every health row and leaves other tables untouched.
 
-### Task 1: Health checks and module (pure)
+### Task 1: Health checks and module (pure) (done)
 Files: `backend/app/health/{__init__,base,module,store,rppg}.py`, `backend/app/health/checks/*.py`, `tests/test_health_checks.py`, `tests/test_health_module.py`, `tests/test_rppg.py`.
 
-### Task 2: Perception: body, pose and pulse
+### Task 2: Perception: body, pose and pulse (done)
 Files: `backend/app/perception/child.py`, `backend/app/perception/manager.py`, `backend/model_manifest.json` (`pose-landmarker`, sha256 `59929e1d…574a`, 5,777,746 bytes), `tests/test_perception_process.py`, `tests/test_models.py`.
 
-### Task 3: Worker wiring, tools and fall stages
+### Task 3: Worker wiring, tools and fall stages (done)
 Files: `backend/app/main.py`, `backend/app/agent/builtin.py`, `tests/test_health_api.py`, `tests/test_agent_builtin.py`.
 
-### Task 4: Interface
+### Task 4: Interface (done)
 Files: `src/views/Health.tsx`, `src/alarm.ts`, `src/useJarvis.ts`, `src/api.ts`, `src/types.ts`, `src/views/index.tsx`, `src/views/Tasks.tsx` (briefing line), `desktop/main.cjs` (Ctrl+Alt+S), `tests/alarm.test.mjs`.
 
-### Task 5: Live checks and docs
+### Task 5: Live checks and docs (done)
 Real webcam run of the body, pose and pulse events. Screenshots. README, spec status.

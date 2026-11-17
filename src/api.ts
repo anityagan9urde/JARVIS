@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthView, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -9,6 +9,7 @@ declare global {
       captureSource: (id: string) => Promise<string>
       /** Tell the desktop shell what JARVIS is doing, so the corner eye can show it. */
       presence?: (value: { mood: string; level: number; attention: boolean; look: { x: number; y: number } | null }) => void
+      alarm?: (on: boolean) => void
       /** Open a public web page in the system browser. */
       openExternal?: (url: string) => Promise<boolean>
       e2e?: boolean
@@ -67,6 +68,17 @@ export const api = {
   musicDevices: () => request<{ id: string; name: string; type: string; active: boolean }[]>('GET', '/music/devices'),
   musicDevice: (id: string) => request<MusicStatus>('POST', '/music/device', { id }),
   musicLogin: () => request<MusicStatus>('POST', '/music/login', {}),
+  wellbeing: () => request<HealthView>('GET', '/wellbeing'),
+  wellbeingSettings: (body: { checks?: Record<string, boolean>; keep_awake?: boolean; schedule?: { start: string; end: string } | null }) =>
+    request<HealthView>('POST', '/wellbeing/settings', body),
+  stopAlarm: () => request<HealthView>('POST', '/wellbeing/alarm/stop', {}),
+  ackNudge: (id: string) => request('POST', '/wellbeing/nudges/' + id + '/ack', {}),
+  fallOk: () => request<HealthView>('POST', '/wellbeing/fall/ok', {}),
+  healthReply: (text: string) => request<{ answered: boolean }>('POST', '/wellbeing/reply', { text }),
+  learnPosture: () => request<HealthView>('POST', '/wellbeing/posture/learn', {}),
+  measurePulse: () => request<HealthView>('POST', '/wellbeing/pulse', {}),
+  exportHealth: () => request<Record<string, unknown>>('GET', '/wellbeing/export'),
+  wipeHealth: () => request('DELETE', '/wellbeing/data'),
   transcribe: (audio_base64: string) => request<{ text: string }>('POST', '/transcribe', { audio_base64 }),
   vision: (question: string, image_data_url: string) => request<{ reply: string }>('POST', '/vision', { question, image_data_url }),
 }

@@ -39,6 +39,7 @@ class World:
         self.crash_after = None
         self.frames = 0
         self.pose_broken = False
+        self.dark = False
         self.camera_broken = False
         rng = random.Random(4)
         self.owner = [rng.gauss(0, 1) for _ in range(128)]
@@ -99,7 +100,7 @@ class World:
                 pass
 
             def body(self, t):
-                return {"face": world.face, "eyes_closed_s": 0.0, "still_s": 12.0, "perclos": 0.0, "yawns": 0, "long_closures": 0,
+                return {"face": False, "eyes_closed_s": 0.0, "still_s": 12.0, "perclos": 0.0, "yawns": 0, "long_closures": 0,
                         "blink_rate": 14.0, "gaze_on": 0.9, "away_hold_s": 0.0, "brow": 0.1, "press": 0.0, "pitch": -3.0}
 
         class Pose:
@@ -121,7 +122,7 @@ class World:
 
         return child.Parts(
             camera=camera, tracker=lambda path: Tracker(), emotion=lambda path: Emotion(), identity=lambda paths: Identity(),
-            stage=Stage, quality=lambda frame, obs: __import__("moodmusic.vision.types", fromlist=["QualityReport"]).QualityReport(True),
+            stage=Stage, quality=lambda frame, obs: __import__("moodmusic.vision.types", fromlist=["QualityReport"]).QualityReport(not world.dark, None if not world.dark else "Too dark"),
             encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose,
         )
 
@@ -217,6 +218,16 @@ class PerceptionTests(unittest.TestCase):
         pose = next(payload for payload in self.payloads if payload["kind"] == "pose")
         self.assertTrue(pose["visible"])
         self.assertIn("nose", pose["points"])
+
+    def test_a_dark_room_still_counts_as_someone_at_the_desk(self):
+        # Too dark to read the eyes is not the same as nobody there: presence comes from the face detector.
+        self.world.dark = True
+        self.start()
+        self.assertTrue(wait_for(lambda: any(p.get("kind") == "body" for p in self.payloads), seconds=6))
+        body = next(payload for payload in self.payloads if payload["kind"] == "body")
+        self.assertTrue(body["face"])
+        self.world.face = False
+        self.assertTrue(wait_for(lambda: any(p.get("kind") == "body" and not p["face"] for p in self.payloads), seconds=6))
 
     def test_a_broken_pose_model_leaves_the_rest_working(self):
         self.world.pose_broken = True
