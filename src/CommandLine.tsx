@@ -3,7 +3,7 @@ import { Mic } from 'lucide-react'
 
 import { complete, parse, type Parsed } from './commands'
 import type { Mode } from './conversation'
-import { record, type Recording } from './mic'
+import { record, TAP_HINT, type Recording } from './mic'
 import { conversation, setListening } from './session'
 import { useConversation } from './useJarvis'
 
@@ -26,6 +26,7 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
   const history = useRef<string[]>([])
   const cursor = useRef(-1)
   const recording = useRef<Recording | null>(null)
+  const released = useRef(false)
   const suggestions = text.startsWith(':') ? complete(text).filter((item) => item.trim() !== text.trim()) : []
 
   useEffect(() => {
@@ -72,7 +73,17 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
     try {
       setHearing('recording')
       setListening(true)
-      recording.current = await record()
+      released.current = false
+      const started = await record()
+      if (released.current) {
+        // The button was let go before the microphone was ready: end it now instead of recording on.
+        await started.stop().catch(() => '')
+        setHearing('off')
+        setListening(false)
+        onError(TAP_HINT)
+        return
+      }
+      recording.current = started
     } catch (cause) {
       setHearing('off')
       setListening(false)
@@ -83,7 +94,10 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
   async function stopTalking() {
     const current = recording.current
     recording.current = null
-    if (!current) return
+    if (!current) {
+      released.current = true
+      return
+    }
     setHearing('transcribing')
     setListening(false)
     try {

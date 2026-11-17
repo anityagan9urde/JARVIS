@@ -3,6 +3,9 @@
 import { api } from './api'
 
 const MAX_MS = 30000
+/** Shorter than this is a tap, not speech: nothing worth sending. */
+export const MIN_MS = 400
+export const TAP_HINT = 'Hold the microphone button while you speak.'
 
 export type Recording = { stop: () => Promise<string> }
 
@@ -19,6 +22,7 @@ export async function record(): Promise<Recording> {
 
   const finished = new Promise<void>((resolve) => { recorder.onstop = () => resolve() })
   recorder.start()
+  const started = performance.now()
   const limit = window.setTimeout(() => { if (recorder.state === 'recording') recorder.stop() }, MAX_MS)
 
   return {
@@ -27,6 +31,7 @@ export async function record(): Promise<Recording> {
       if (recorder.state === 'recording') recorder.stop()
       await finished
       microphone.getTracks().forEach((track) => track.stop())
+      if (performance.now() - started < MIN_MS) throw new Error(TAP_HINT)
       if (!chunks.length) return ''
       const blob = new Blob(chunks, { type: 'audio/webm' })
       const data = await new Promise<string>((resolve, reject) => {

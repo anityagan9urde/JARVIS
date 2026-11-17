@@ -578,10 +578,13 @@ async def transcribe_audio(body: AudioInput):
         8_000_000,
     )
     try:
-        from .speech import transcribe
-        words = await asyncio.to_thread(transcribe, audio)
+        from . import speech
+        words = await asyncio.to_thread(speech.transcribe, audio)
         return {"text": words}
     except Exception as exc:
+        if type(exc).__module__.startswith("av."):
+            # The decoder could not read the audio: almost always a tap instead of a hold.
+            raise HTTPException(422, "I heard nothing in that recording. Hold the microphone button while you speak.") from exc
         raise HTTPException(503, f"Local transcription unavailable: {exc}") from exc
 
 
