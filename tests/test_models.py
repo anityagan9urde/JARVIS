@@ -123,6 +123,8 @@ class ModelTests(unittest.IsolatedAsyncioTestCase):
         manifest = self.models.manifest()
         self.assertIn("whisper-small-en", manifest)
         self.assertIn("kokoro-v1", manifest)
+        for name in ("face-landmarker", "emotion-enet-b0", "face-identity"):
+            self.assertIn(name, manifest)
         for name, model in manifest.items():
             self.assertTrue(model["hosts"], name)
             for item in model["files"]:

@@ -9,3 +9,4 @@ psutil
 kokoro-onnx
 nvidia-cublas-cu12
 nvidia-cudnn-cu12
+moodmusic @ https://github.com/anityagan9urde/moodmusic/archive/1d78da3792b2abc30d6035133655fca78e4530db.zip

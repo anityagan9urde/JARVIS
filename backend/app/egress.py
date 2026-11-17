@@ -58,3 +58,34 @@ def client(**kwargs) -> httpx.AsyncClient:
     request_hooks = [_guard, *hooks.get("request", [])]
     kwargs.setdefault("trust_env", False)
     return httpx.AsyncClient(event_hooks={**hooks, "request": request_hooks}, **kwargs)
+
+
+def guard_requests() -> None:
+    """Apply the same allowlist to the requests library, which Spotify's client uses.
+
+    A blocked request raises an error that is both a requests ConnectionError, so
+    libraries treat it as a network failure, and an EgressBlocked, so it can be told apart.
+    """
+    import requests
+    import requests.adapters
+
+    adapter = requests.adapters.HTTPAdapter
+    if getattr(adapter.send, "_jarvis_guard", False):
+        return
+
+    class RequestsBlocked(requests.exceptions.ConnectionError, EgressBlocked):
+        def __init__(self, host: str):
+            EgressBlocked.__init__(self, host)
+
+    original = adapter.send
+
+    def send(self, request, *args, **kwargs):
+        if not is_allowed(request.url):
+            host = _host(request.url)
+            blocked_log.append((datetime.now(timezone.utc).isoformat(), host))
+            raise RequestsBlocked(host)
+        return original(self, request, *args, **kwargs)
+
+    send._jarvis_guard = True
+    send.__wrapped__ = original
+    adapter.send = send
