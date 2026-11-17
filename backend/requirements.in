@@ -6,3 +6,6 @@ av==18.1.0
 cryptography
 keyring
 psutil
+kokoro-onnx
+nvidia-cublas-cu12
+nvidia-cudnn-cu12

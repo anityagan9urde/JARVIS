@@ -12,7 +12,10 @@
     "start": "node desktop/launch.cjs",
     "check:security": "node scripts/check-security.mjs",
     "audit:backend": ".venv312\\Scripts\\python.exe -m pip_audit -r backend/requirements.txt --require-hashes --disable-pip",
-    "bakeoff": ".venv312\\Scripts\\python.exe scripts/bakeoff.py"
+    "bakeoff": ".venv312\\Scripts\\python.exe scripts/bakeoff.py",
+    "test:frontend": "node --test tests/outputMatch.test.mjs",
+    "e2e:voice": "node scripts/e2e-voice.mjs",
+    "check:agent": ".venv312\\Scripts\\python.exe scripts/live-agent-check.py"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans": "^5.3.0",

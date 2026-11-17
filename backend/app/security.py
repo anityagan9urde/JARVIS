@@ -79,9 +79,12 @@ def ollama_listening(sockets=_tcp_sockets) -> list[str]:
 def status(sockets=_tcp_sockets) -> dict:
     from . import egress
 
+    from .agent import hooks
+
     listening = ollama_listening(sockets)
     return {
         "token_required": True,
+        "hooks_error": hooks.load().error,
         "ollama_loopback": ollama_loopback() and all(address in LOOPBACK for address in listening),
         "ollama_listening": listening,
         "egress_allowed_hosts": sorted(egress.ALLOWED_HOSTS),

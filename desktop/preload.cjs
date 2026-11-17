@@ -1,9 +1,10 @@
-﻿const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer } = require('electron')
 
 contextBridge.exposeInMainWorld('jarvis', {
   request: (method, path, body) => ipcRenderer.invoke('jarvis:request', method, path, body),
   grantMedia: (kind) => ipcRenderer.invoke('jarvis:grant-media', kind),
   listCaptureSources: () => ipcRenderer.invoke('jarvis:list-capture-sources'),
   captureSource: (id) => ipcRenderer.invoke('jarvis:capture-source', id),
+  e2e: process.argv.includes('--jarvis-e2e'),
 })
 

@@ -1,4 +1,4 @@
-﻿import type { AppState, SystemStatus } from './types'
+import type { AgentMode, AgentResult, AppState, SystemStatus } from './types'
 
 declare global {
   interface Window {
@@ -7,6 +7,7 @@ declare global {
       grantMedia: (kind: 'audio' | 'video') => Promise<boolean>
       listCaptureSources: () => Promise<{ id: string; name: string }[]>
       captureSource: (id: string) => Promise<string>
+      e2e?: boolean
     }
   }
 }
@@ -28,7 +29,8 @@ export const api = {
   createMission: (body: unknown) => request('POST', '/missions', body),
   runMission: (id: string) => request('POST', '/missions/' + id + '/run'),
   deleteMission: (id: string) => request('DELETE', '/missions/' + id),
-  command: (text: string) => request<{ reply: string; changed: boolean }>('POST', '/command', { text }),
+  command: (text: string, session_id?: string, mode: AgentMode = 'ask') => request<AgentResult>('POST', '/command', { text, session_id, mode }),
+  answerApproval: (id: string, approve: boolean) => request<AgentResult>('POST', '/agent/approvals/' + id, { approve }),
   transcribe: (audio_base64: string) => request<{ text: string }>('POST', '/transcribe', { audio_base64 }),
   vision: (question: string, image_data_url: string) => request<{ reply: string }>('POST', '/vision', { question, image_data_url }),
 }

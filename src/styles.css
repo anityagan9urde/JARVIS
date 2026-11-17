@@ -1,4 +1,4 @@
-﻿@import '@fontsource/ibm-plex-sans/latin-400.css';
+@import '@fontsource/ibm-plex-sans/latin-400.css';
 @import '@fontsource/ibm-plex-sans/latin-500.css';
 @import '@fontsource/ibm-plex-sans/latin-600.css';
 @import '@fontsource/ibm-plex-sans/latin-700.css';
@@ -228,3 +228,17 @@ h1{font-size:38px;letter-spacing:-.045em;line-height:1.1;font-weight:600;margin:
 @media(max-width:600px){.capture-picker,.capture-question{flex-direction:column}}
 
 .modal .checkbox-label{display:flex;align-items:center;gap:9px}.modal .checkbox-label input{width:16px;min-height:16px;height:16px;accent-color:#55d6a5}
+.agent-steps{list-style:none;margin:0 0 8px;padding:0;font-family:'JetBrains Mono',monospace;font-size:10px;color:#8fb79d}
+.agent-steps li{padding:2px 0;overflow-wrap:anywhere}
+.agent-steps li::before{content:'> ';color:#55d6a5}
+.agent-steps li.failed{color:#e57777}
+.agent-steps li.failed::before{color:#e57777}
+.agent-approval p{margin:0 0 9px}
+.agent-approval div{display:flex;gap:8px}
+.agent-approval button{display:inline-flex;align-items:center;gap:5px;padding:6px 11px;font-size:11px;background:#5ccea0;color:#0e2319;border:0;border-radius:3px}
+.agent-approval button.deny{background:transparent;color:#f2b766;box-shadow:inset 0 0 0 1px #6b5a3a}
+.agent-approval button:disabled{opacity:.5}
+.agent-note{color:#f2b766 !important;font-size:11px !important;margin-top:7px !important}
+.agent-modes{display:flex;flex-wrap:wrap;gap:6px;margin:0 24px 8px}
+.agent-modes button{padding:4px 10px;font-size:10px;background:transparent;color:#8fb79d;border:0;border-radius:3px;box-shadow:inset 0 0 0 1px #2c463a}
+.agent-modes button.active{background:#20332c;color:#e2f0e5;box-shadow:inset 0 0 0 1px #55d6a5}
