@@ -9,7 +9,8 @@ from . import context, helpers, memory, skills
 from .tools import Registry, Tool
 
 TODO_STATES = ("pending", "in_progress", "done")
-VIEWS = ("today", "tasks", "goals", "missions", "activity", "stats", "observe")
+VIEWS = ("today", "tasks", "goals", "missions", "activity", "stats", "observe", "weather", "feeds")
+WEATHER_FRESH_MINUTES = 45
 WHEN_HINT = "An ISO date and time in the owner's local time, for example 2026-11-17T08:00."
 
 
@@ -124,6 +125,48 @@ def registry(worker) -> Registry:
             vault.put(connection, "todos", clean[:30])
         return f"Task list updated: {len(clean[:30])} items."
 
+    async def get_weather(ctx, what):
+        from ..weather import service as weather
+
+        with ctx.connect() as connection:
+            latest = weather.latest(connection)
+        fresh = latest["age_minutes"] is not None and latest["age_minutes"] <= WEATHER_FRESH_MINUTES
+        if not fresh:
+            try:
+                await weather.refresh(ctx.connect)
+            except Exception:
+                pass  # fall back to whatever was stored
+            with ctx.connect() as connection:
+                latest = weather.latest(connection)
+        place = latest.get("place") or "home"
+        if what == "air_quality":
+            air = latest.get("air") or {}
+            if air.get("pm25") is None:
+                return "Air quality is not available right now: no source could be reached."
+            words = {"agree": "the sources agree", "disagree": "the sources disagree", "single": "this is from one source only"}
+            sources = "; ".join(f"{group['controller']} {group['pm25']:g}" for group in air.get("groups", []))
+            flags = " ".join(flag["detail"] for flag in air.get("flags", []))
+            age = f" Reading is {latest['age_minutes']} minutes old." if latest.get("age_minutes") else ""
+            return (f"Air in {place}: {air['band']}, India AQI {air['india_aqi']}, US AQI {air['us_aqi']}, PM2.5 {air['pm25']:g} µg/m³. "
+                    f"Spread {air['spread'][0]:g} to {air['spread'][1]:g}; {words.get(air['agreement'], '')}. By group: {sources}. {flags}{age}").strip()
+        conditions = latest.get("weather")
+        if not conditions:
+            return "The weather is not available right now: the forecast service could not be reached."
+        now = conditions["now"]
+        if what == "now":
+            return (f"Now in {place}: {now['temperature']:.0f}°C, feels like {now['feels_like']:.0f}°C, humidity {now['humidity']}%, "
+                    f"wind {now['wind']:.0f} km/h from {now['wind_from']}°, rain {now['rain_mm']} mm, visibility {now['visibility_m'] / 1000:.0f} km.")
+        hours = conditions["hours"]
+        wettest = max(hours, key=lambda hour: hour.get("rain_chance") or 0) if hours else None
+        temps = [hour["temperature"] for hour in hours if hour.get("temperature") is not None]
+        pm = [hour["pm25"] for hour in hours if hour.get("pm25") is not None]
+        parts = [f"Next 24 hours in {place}: {min(temps):.0f} to {max(temps):.0f}°C." if temps else "No temperature forecast."]
+        if wettest:
+            parts.append(f"Highest rain chance {wettest['rain_chance']}% at {wettest['at']} (UTC).")
+        if pm:
+            parts.append(f"PM2.5 forecast {min(pm):.0f} to {max(pm):.0f} µg/m³, from the CAMS model.")
+        return " ".join(parts)
+
     async def spawn_helper(ctx, brief):
         return await helpers.run(ctx.agent, ctx.session_id, brief)
 
@@ -157,6 +200,9 @@ def registry(worker) -> Registry:
                 "title": text, "status": {"type": "string", "enum": list(TODO_STATES)},
             }, "required": ["title", "status"]}},
         }, ["todos"]), "act", update_todos),
+        Tool("get_weather", "Get live weather, the 24 hour forecast, or air quality for the owner's home area.", _schema({
+            "what": {"type": "string", "enum": ["now", "forecast", "air_quality"]},
+        }, ["what"]), "read", get_weather),
         Tool("spawn_helper", "Hand a long, self-contained job to a helper agent and get its report. Use for research or multi-step work, not for one quick action.", _schema({
             "brief": {"type": "string", "description": "Everything the helper needs to know. It cannot see this conversation."},
         }, ["brief"]), "act", spawn_helper),
