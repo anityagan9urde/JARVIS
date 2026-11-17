@@ -38,6 +38,7 @@ class World:
         self.who = "owner"
         self.crash_after = None
         self.frames = 0
+        self.pose_broken = False
         self.camera_broken = False
         rng = random.Random(4)
         self.owner = [rng.gauss(0, 1) for _ in range(128)]
@@ -97,6 +98,22 @@ class World:
             def save(self):
                 pass
 
+            def body(self, t):
+                return {"face": world.face, "eyes_closed_s": 0.0, "still_s": 12.0, "perclos": 0.0, "yawns": 0, "long_closures": 0,
+                        "blink_rate": 14.0, "gaze_on": 0.9, "away_hold_s": 0.0, "brow": 0.1, "press": 0.0, "pitch": -3.0}
+
+        class Pose:
+            def process(self, frame, ts):
+                return {"visible": True, "points": {"nose": [0.5, 0.3, 0.99], "l_shoulder": [0.35, 0.55, 0.99], "r_shoulder": [0.65, 0.55, 0.99]}}
+
+            def close(self):
+                pass
+
+        def pose(path):
+            if world.pose_broken:
+                raise RuntimeError("pose model failed to load")
+            return Pose()
+
         def camera(index):
             if world.camera_broken:
                 raise RuntimeError("camera busy")
@@ -105,7 +122,7 @@ class World:
         return child.Parts(
             camera=camera, tracker=lambda path: Tracker(), emotion=lambda path: Emotion(), identity=lambda paths: Identity(),
             stage=Stage, quality=lambda frame, obs: __import__("moodmusic.vision.types", fromlist=["QualityReport"]).QualityReport(True),
-            encode=lambda frame: b"\xff\xd8fake-jpeg",
+            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose,
         )
 
 
@@ -145,6 +162,8 @@ class PerceptionTests(unittest.TestCase):
             runner="thread", parts=self.world.parts, clock=lambda: self.clock[0], restart_delays=(0.05, 0.05, 0.1),
         )
         self.perception.listeners.append(lambda kind, payload: self.events.append(kind))
+        self.payloads = []
+        self.perception.listeners.append(lambda kind, payload: self.payloads.append(payload))
 
     def tearDown(self):
         self.perception.stop()
@@ -189,6 +208,34 @@ class PerceptionTests(unittest.TestCase):
         self.start()
         self.assertTrue(wait_for(lambda: self.perception.snapshot()["camera"] == "ok"))
         self.assertEqual(self.perception.frame(timeout=3), b"\xff\xd8fake-jpeg")
+
+    def test_body_and_pose_reach_listeners(self):
+        self.start()
+        self.assertTrue(wait_for(lambda: "body" in self.events and "pose" in self.events, seconds=6))
+        body = next(payload for payload in self.payloads if payload["kind"] == "body")
+        self.assertEqual(body["blink_rate"], 14.0)
+        pose = next(payload for payload in self.payloads if payload["kind"] == "pose")
+        self.assertTrue(pose["visible"])
+        self.assertIn("nose", pose["points"])
+
+    def test_a_broken_pose_model_leaves_the_rest_working(self):
+        self.world.pose_broken = True
+        self.start()
+        self.assertTrue(wait_for(lambda: "mood" in self.events and "body" in self.events, seconds=6))
+        self.assertNotIn("pose", self.events)
+
+    def test_pulse_burst_reports_back(self):
+        self.start()
+        self.assertTrue(wait_for(lambda: self.perception.snapshot()["camera"] == "ok"))
+        self.assertTrue(self.perception.measure_pulse(0.6))
+        self.assertTrue(self.perception.snapshot()["measuring"])
+        self.assertTrue(wait_for(lambda: "vitals" in self.events, seconds=6))
+        vitals = next(payload for payload in self.payloads if payload["kind"] == "vitals")
+        self.assertIsNone(vitals["bpm"])  # half a second of black frames is not a pulse
+        self.assertTrue(vitals["detail"])
+        self.assertFalse(self.perception.snapshot()["measuring"])
+        before = self.events.count("mood")
+        self.assertTrue(wait_for(lambda: self.events.count("mood") > before))  # moods resume after the burst
 
     def test_frame_when_not_running(self):
         self.assertIsNone(self.perception.frame(timeout=0.2))
