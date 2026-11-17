@@ -209,7 +209,7 @@ def real_parts() -> Parts:
 def _mood_view(mood, t: float) -> dict:
     return {
         "state": mood.state.value, "label": mood.state.label, "reason": mood.reason,
-        "held_s": max(0.0, round(t - mood.since, 1)), "valence": round(mood.valence, 3), "arousal": round(mood.arousal, 3),
+        "held_s": max(0.0, round(t - mood.since, 1)) if mood.since else 0.0, "valence": round(mood.valence, 3), "arousal": round(mood.arousal, 3),
     }
 
 
