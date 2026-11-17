@@ -47,7 +47,7 @@ async function startBackend() {
   backendPort = await freePort()
   const python = path.join(ROOT, '.venv312', 'Scripts', 'python.exe')
   if (!fs.existsSync(python)) {
-    throw new Error('Python environment missing. Run: py -3.12 -m venv .venv312 and pip install --require-hashes -r backend/requirements.txt')
+    throw new Error('Python environment missing. Run: py -3.12 -m venv .venv312 and pip install --no-deps --require-hashes -r backend/requirements.txt')
   }
   const dataPath = path.join(app.getPath('userData'), 'data')
   fs.mkdirSync(dataPath, { recursive: true })

@@ -35,22 +35,22 @@
 
 ---
 
-### Task 1: Guards and models
+### Task 1: Guards and models (done)
 `app/egress.py` `guard_requests()`; four vision models pinned in the manifest. Tests: requests to an unlisted host raise before connecting; loopback allowed; manifest entries complete.
 
-### Task 2: Identity, presence, greeting (pure)
+### Task 2: Identity, presence, greeting (pure) (done)
 `perception/identity.py` (cosine match against enrolled embeddings, threshold 0.363), `perception/presence.py` (home and away from sightings), `perception/greeting.py` (the words). Tests for each, including a stranger, a short absence, a long absence, and greetings at different times of day.
 
-### Task 3: The perception process
+### Task 3: The perception process (done)
 `perception/child.py` runs the loop with injectable camera, tracker, emotion model and identity; `perception/manager.py` starts, restarts, pauses and talks to it. Tests use fakes in a thread runner: events flow, commands work, a crash restarts, a frame can be requested, enrolment collects embeddings.
 
-### Task 4: Mood music
+### Task 4: Mood music (done)
 `music/host.py` builds Mood Music's engine on JARVIS paths, migrates the old data, ticks it, and exposes status and controls; endpoints under `/music`; agent tools `music_status` and `control_music`; agent tool `look` describes the current webcam frame with the local model. Tests with a fake Spotify service.
 
-### Task 5: Interface
+### Task 5: Interface (done)
 Watching view (status, start and pause, teach my face, calibrate, current state and reason), Music view, a watching indicator in both layouts, greeting spoken, the eye following the owner's face, the Observe camera frame taken from perception when it is running, the hotkey.
 
-### Task 6: Live
+### Task 6: Live (done)
 Run the real webcam pipeline for two minutes and record CPU and memory. Check the Spotify connection read-only. Screenshots. Every check. Pull request.
 
 ## Out of scope
