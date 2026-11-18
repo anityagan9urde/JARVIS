@@ -46,10 +46,29 @@ def registry(worker) -> Registry:
         return [task for task in worker.state()["tasks"] if task["status"] == "open"]
 
     async def list_tasks(ctx):
-        return [{"title": task["title"], "priority": task["priority"], "due": task["due_at"]} for task in open_tasks()] or "There are no open tasks."
+        tasks = open_tasks()
+        out = []
+        for task in tasks:
+            if task.get("parent_id"):
+                continue
+            entry = {"title": task["title"], "priority": task["priority"], "due": task["due_at"]}
+            steps = [{"title": step["title"], "due": step["due_at"]}
+                     for step in sorted(tasks, key=lambda item: item["created_at"]) if step.get("parent_id") == task["id"]]
+            if steps:
+                entry["steps"] = steps
+            out.append(entry)
+        return out or "There are no open tasks."
 
-    async def create_task(ctx, title, priority=2, due=None):
-        task = worker.create_task(worker.TaskCreate(title=title, priority=min(max(priority, 1), 3), due_at=_utc(due) if due else None))
+    async def create_task(ctx, title, priority=2, due=None, parent=None):
+        parent_task = None
+        if parent:
+            parent_task = _match([task for task in open_tasks() if not task.get("parent_id")], parent)
+        task = worker.create_task(worker.TaskCreate(
+            title=title, priority=min(max(priority, 1), 3), due_at=_utc(due) if due else None,
+            parent_id=parent_task["id"] if parent_task else None,
+        ))
+        if parent_task:
+            return f"Added a step of {parent_task['title']}: {task['title']}"
         return f"Added task: {task['title']}"
 
     async def complete_task(ctx, title):
@@ -234,10 +253,13 @@ def registry(worker) -> Registry:
     text = {"type": "string"}
     tools = Registry()
     for tool in (
-        Tool("list_tasks", "Read the owner's open tasks with priority and due time.", _schema(), "read", list_tasks),
-        Tool("create_task", "Add one task to the owner's task list. Call once per task.", _schema({
+        Tool("list_tasks", "Read the owner's open tasks with priority and due time. A task's smaller steps are listed under it as steps.",
+             _schema(), "read", list_tasks),
+        Tool("create_task", "Add one task to the owner's task list. Call once per task. To break an existing task into smaller steps, "
+             "call once per step with parent set to that task's title.", _schema({
             "title": text, "priority": {"type": "integer", "description": "1 is highest, 3 is lowest. Default 2."},
             "due": {"type": "string", "description": "Optional. " + WHEN_HINT},
+            "parent": {"type": "string", "description": "Optional. The title of an existing open task this is a step of. Steps go one level deep."},
         }, ["title"]), "act", create_task),
         Tool("complete_task", "Mark one existing open task as done, found by its title.", _schema({"title": text}, ["title"]), "act", complete_task),
         Tool("delete_task", "Permanently delete one open task, found by its title.", _schema({"title": text}, ["title"]), "review", delete_task),

@@ -52,6 +52,15 @@ async def main() -> int:
     expect(any("flight" in title for title in titles) and any("insurance" in title for title in titles), "both tasks should exist")
     expect(first.status == "done" and first.changed, "the turn should finish and report a change")
 
+    suggested = await turn("suggest steps", "Suggest two short steps for renewing the car insurance. Don't add anything yet.", first.session_id)
+    expect(not suggested.changed, "suggesting steps must not add them")
+    added = await turn("add as subtasks", "Yes, add those as subtasks.", suggested.session_id)
+    tasks = worker.state()["tasks"]
+    insurance = next((task for task in tasks if "insurance" in task["title"].lower() and not task["parent_id"]), None)
+    steps = [task for task in tasks if insurance and task["parent_id"] == insurance["id"]]
+    expect(added.changed and len(steps) >= 2, "the suggested steps should be added under the insurance task")
+    expect(not any(task["parent_id"] is None and task["title"] in [step["title"] for step in steps] for task in tasks), "steps must not also be top-level tasks")
+
     await turn("remember", "Remember that I am allergic to peanuts.", first.session_id)
     recalled = await turn("recall in a new session", "What am I allergic to?")
     expect("peanut" in recalled.reply.lower(), "a new session should know the allergy from memory")

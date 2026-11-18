@@ -100,7 +100,7 @@ html[data-mood='alert'] .flow {
 .talk-asked { color: var(--tide); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .talk-reply {
   font-size: clamp(17px, 1.45vw, 22px); font-weight: 300; line-height: 1.45;
-  white-space: pre-wrap; overflow-wrap: anywhere;
+  overflow-wrap: anywhere;
   max-height: 42vh; overflow-y: auto; scrollbar-width: none;
 }
 .talk-reply::-webkit-scrollbar { display: none; }
@@ -111,6 +111,7 @@ html[data-mood='alert'] .flow {
 .talk-past { opacity: 0.32; margin-bottom: 8px; }
 .talk-past .talk-asked { font-size: 12.5px; }
 .talk-past .talk-reply { font-size: 13.5px; font-weight: 400; max-height: 3em; overflow: hidden; }
+.talk-past .talk-reply > * + * { margin-top: 0; }
 .talk-approval p { font-size: 16px; line-height: 1.45; }
 .talk-approval p + p { margin-top: 12px; display: flex; gap: 4ch; }
 .talk-approval button { color: var(--filament); font-weight: 500; }

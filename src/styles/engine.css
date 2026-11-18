@@ -54,6 +54,10 @@
 .turn p { white-space: pre-wrap; overflow-wrap: anywhere; padding-left: 8ch; text-indent: -8ch; }
 .who { display: inline-block; width: 8ch; text-indent: 0; color: var(--ember); }
 .who.you { color: var(--tide); }
+.turn .said { display: flex; overflow-wrap: anywhere; }
+.turn .said .who { flex: none; }
+.turn .said .md { flex: 1; min-width: 0; }
+.turn .md ol, .turn .md ul { padding-left: 3ch; }
 .turn .call { color: var(--ash); }
 .turn .call .who { color: var(--ash); }
 .turn .approval { color: var(--tide); }

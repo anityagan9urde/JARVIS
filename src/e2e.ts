@@ -17,7 +17,10 @@ const hooks = {
     await api.createTask({ title: 'Renew the car insurance before it lapses at the end of the month', priority: 1 })
     await api.createTask({ title: 'Order a PM2.5 sensor for the balcony', goal_id: goal.id })
     await api.createTask({ title: 'Back up the laptop', priority: 3 })
-    await api.createTask({ title: 'Book flights to Pune' })
+    const trip = (await api.createTask({ title: 'Book flights to Pune' })) as { id: string }
+    const compare = (await api.createTask({ title: 'Compare fares for Friday evening', parent_id: trip.id })) as { id: string }
+    await api.createTask({ title: 'Ask about the weekend at the office', parent_id: trip.id })
+    await api.patchTask(compare.id, { status: 'done' })
     await api.createGoal({ title: 'Run a half marathon' })
     await api.createMission({ title: 'Morning briefing', kind: 'briefing', scheduled_at: tomorrow.toISOString(), repeat: 'daily' })
     dataChanged()

@@ -115,6 +115,11 @@ def setup_db() -> None:
             CREATE INDEX IF NOT EXISTS runs_started ON runs(started_at DESC);
             """
         )
+        task_columns = {row["name"] for row in connection.execute("PRAGMA table_info(tasks)")}
+        if "parent_id" not in task_columns:
+            # Subtasks: one level only. Deleting a task deletes its steps.
+            connection.execute("ALTER TABLE tasks ADD COLUMN parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE")
+        connection.execute("CREATE INDEX IF NOT EXISTS tasks_parent ON tasks(parent_id)")
         columns = {row["name"] for row in connection.execute("PRAGMA table_info(missions)")}
         for name, definition in {
             "workspace": "TEXT",
@@ -189,6 +194,7 @@ class GoalPatch(BaseModel):
 class TaskCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     goal_id: str | None = None
+    parent_id: str | None = None
     notes: str = Field(default="", max_length=4000)
     priority: int = Field(default=2, ge=1, le=3)
     due_at: str | None = None
@@ -197,6 +203,7 @@ class TaskCreate(BaseModel):
 class TaskPatch(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     goal_id: str | None = None
+    parent_id: str | None = None
     notes: str | None = Field(default=None, max_length=4000)
     priority: int | None = Field(default=None, ge=1, le=3)
     status: Literal["open", "done"] | None = None
@@ -451,6 +458,18 @@ def delete_goal(item_id: str):
     return {"ok": True}
 
 
+def check_parent(connection: sqlite3.Connection, parent_id: str, child_id: str | None = None) -> dict:
+    """A parent must exist, must not itself be a step, and a task with steps cannot become a step."""
+    if child_id is not None and parent_id == child_id:
+        raise HTTPException(422, "A task cannot be its own subtask")
+    parent = get_row(connection, "tasks", parent_id)
+    if parent["parent_id"]:
+        raise HTTPException(422, "Subtasks go one level deep: that task is already a subtask")
+    if child_id is not None and connection.execute("SELECT 1 FROM tasks WHERE parent_id = ? LIMIT 1", (child_id,)).fetchone():
+        raise HTTPException(422, "That task has its own subtasks, so it cannot become a subtask")
+    return parent
+
+
 @app.post("/tasks")
 def create_task(body: TaskCreate):
     item_id = str(uuid.uuid4())
@@ -458,11 +477,14 @@ def create_task(body: TaskCreate):
     with db_session() as connection:
         if body.goal_id:
             get_row(connection, "goals", body.goal_id)
+        parent = check_parent(connection, body.parent_id) if body.parent_id else None
         connection.execute(
-            "INSERT INTO tasks VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?)",
-            (item_id, body.goal_id, body.title.strip(), body.notes.strip(), body.priority, valid_utc(body.due_at), stamp, stamp),
+            "INSERT INTO tasks (id, goal_id, title, notes, status, priority, due_at, created_at, updated_at, parent_id)"
+            " VALUES (?, ?, ?, ?, 'open', ?, ?, ?, ?, ?)",
+            (item_id, body.goal_id or (parent["goal_id"] if parent else None), body.title.strip(), body.notes.strip(), body.priority,
+             valid_utc(body.due_at), stamp, stamp, body.parent_id),
         )
-        event(connection, "task", f"Added task: {body.title.strip()}")
+        event(connection, "task", f"Added {'a step to ' + parent['title'] + ': ' if parent else 'task: '}{body.title.strip()}")
         return get_row(connection, "tasks", item_id)
 
 
@@ -475,9 +497,15 @@ def patch_task(item_id: str, body: TaskPatch):
         get_row(connection, "tasks", item_id)
         if changes.get("goal_id"):
             get_row(connection, "goals", changes["goal_id"])
+        if changes.get("parent_id"):
+            check_parent(connection, changes["parent_id"], item_id)
         changes["updated_at"] = now()
         assignments = ", ".join(f"{key} = ?" for key in changes)
         connection.execute(f"UPDATE tasks SET {assignments} WHERE id = ?", (*changes.values(), item_id))
+        if changes.get("status") == "done":
+            # Finishing a task finishes its remaining steps.
+            connection.execute("UPDATE tasks SET status = 'done', updated_at = ? WHERE parent_id = ? AND status = 'open'",
+                               (changes["updated_at"], item_id))
         return get_row(connection, "tasks", item_id)
 
 

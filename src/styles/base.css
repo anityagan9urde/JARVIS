@@ -244,3 +244,31 @@ button.row-title:hover { color: #fff; }
 .alarm-hint { color: var(--ash); font-size: 14px; }
 @keyframes alarm-pulse { from { background-color: rgba(255, 60, 20, 0.0); } to { background-color: rgba(255, 60, 20, 0.16); } }
 @media (prefers-reduced-motion: reduce) { .alarm-banner { animation: none; } }
+
+/* Replies with formatting: lists, emphasis, code. Spacing comes from rhythm, not boxes. */
+.md > * + * { margin-top: 0.55em; }
+.md ol, .md ul { padding-left: 1.6em; display: flex; flex-direction: column; gap: 0.3em; }
+.md ol { list-style: decimal; }
+.md ul { list-style: none; }
+.md ul > li { position: relative; }
+.md ul > li::before { content: ''; position: absolute; left: -1.05em; top: 0.68em; width: 0.32em; height: 0.32em; border-radius: 50%; background: var(--ember); opacity: 0.8; }
+.md ol > li::marker { color: var(--ember); font-variant-numeric: tabular-nums; }
+.md strong { font-weight: 600; color: #fff; }
+.md em { font-style: italic; }
+.md code { font-family: 'JetBrains Mono', monospace; font-size: 0.86em; color: var(--filament); }
+.md pre { font-size: 0.82em; white-space: pre-wrap; padding-left: 1.2em; background: linear-gradient(90deg, rgba(233, 225, 210, 0.06), rgba(233, 225, 210, 0)); }
+.md blockquote { padding-left: 1em; color: var(--ash); background: linear-gradient(90deg, rgba(214, 160, 90, 0.10), rgba(214, 160, 90, 0) 60%); }
+.md-heading { font-weight: 500; color: #fff; }
+.md-h1 { font-size: 1.15em; }
+.md a { color: var(--tide); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(120, 180, 200, 0.4); }
+
+/* Steps under a task */
+.rows.steps { --row-gap: 6px; margin-top: 8px; }
+.rows.steps .row-title { font-size: calc(var(--row-title, 16.5px) - 2px); }
+.rows.steps .tick { transform: scale(0.82); transform-origin: center top; }
+.step-add input { font-size: var(--small, 13.5px); }
+.glance-step { color: var(--ash); font-size: 14px; }
+/* "add a step" appears when the task is hovered or reached with the keyboard, so the list stays quiet. */
+.row-meta .step-toggle { opacity: 0; transition: opacity 120ms ease; }
+.row:hover > .row-body > .row-meta .step-toggle, .row:focus-within > .row-body > .row-meta .step-toggle { opacity: 1; }
+@media (hover: none) { .row-meta .step-toggle { opacity: 1; } }

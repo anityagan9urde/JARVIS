@@ -54,6 +54,7 @@ async function shots({ mainWindow, eye }) {
   await step('flow-speaking', "E.show(null); E.presence('speaking', 0.85)")
   await step('flow-listening', "E.presence('listening', 0)")
   await step('flow-reply', "E.presence('idle', 0); await E.say('In one sentence, what should I do first today?')", 1500)
+  await step('flow-formatted', "await E.say('Give me three steps to prepare for a job interview as a numbered list, with the key phrase of each step in bold. No tools.')", 1500)
   await step('flow-approval', "await E.say('Delete the task about the dentist.')", 1500)
   report.approval = await run('return E.state().waiting')
   await step('engine', "await E.answer(false); E.layout('engine')", 1800)
