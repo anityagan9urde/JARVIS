@@ -226,6 +226,40 @@ def registry(worker) -> Registry:
         if view["alarm"]:
             lines.append("The alarm is sounding: " + view["alarm"]["text"])
         lines.append("Keep me awake is " + ("on." if view["armed"] else "off."))
+        now_view = await asyncio.to_thread(worker.health.live_view)
+        right_now = []
+        if now_view["heart"]["bpm"]:
+            right_now.append(f"heart rate about {now_view['heart']['bpm']} beats a minute (from the camera, rough)")
+        if now_view["mood"]:
+            right_now.append("looks " + now_view["mood"]["label"].lower())
+        if now_view["body"]["state"] != "away":
+            right_now.append(now_view["body"]["state"])
+        if now_view["posture"]:
+            right_now.append("posture " + now_view["posture"]["word"])
+        if now_view["eyes"]:
+            right_now.append(f"blinking {now_view['eyes']['blink_rate']:.0f} times a minute")
+        if now_view["attention"] is not None:
+            right_now.append(f"eyes on the screen {now_view['attention']}% of the last half minute")
+        if now_view["tension"]:
+            right_now.append(now_view["tension"] + " tension in the face")
+        if right_now:
+            lines.append("Right now: " + ", ".join(right_now) + ".")
+        recent = await asyncio.to_thread(worker.health.averages, 10)
+        summary = []
+        if recent["heart_rate"]:
+            summary.append(f"heart rate about {recent['heart_rate']} (rough)")
+        if recent["blink_rate"] is not None:
+            summary.append(f"{recent['blink_rate']:.0f} blinks a minute")
+        if recent["attention"] is not None:
+            summary.append(f"eyes on the screen {recent['attention']}% of the time")
+        if recent["tension"]:
+            summary.append(recent["tension"] + " tension")
+        if recent["moods"]:
+            summary.append("mostly " + ", ".join(f"{label.lower()} {share}%" for label, share in list(recent["moods"].items())[:3]))
+        if recent["body"]:
+            summary.append(", ".join(f"{state} {share}%" for state, share in list(recent["body"].items())[:2]))
+        if summary:
+            lines.append("Over the last 10 minutes: " + "; ".join(summary) + ".")
         for check in view["checks"]:
             if not check["on"]:
                 continue

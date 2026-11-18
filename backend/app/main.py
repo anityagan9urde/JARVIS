@@ -1221,7 +1221,7 @@ def confirm_fall() -> bool | None:
     return None
 
 
-health = HealthModule(db_session, confirm_fall=confirm_fall, measure_pulse=perception.measure_pulse)
+health = HealthModule(db_session, confirm_fall=confirm_fall, measure_pulse=perception.measure_pulse, live_pulse=perception.set_live_pulse)
 perception.listeners.append(health.on_perception)
 
 
@@ -1271,7 +1271,20 @@ def _wellbeing_view() -> dict:
     view["watching"] = {"running": watching["running"], "paused": watching["paused"], "measuring": watching.get("measuring", False)}
     view["trends"] = health.trends(14)
     view["events"] = health.recent_events(24)[-30:]
+    view["live"] = health.live_view()
+    view["averages"] = health.averages(10)
     return view
+
+
+@app.post("/wellbeing/live")
+def wellbeing_live():
+    """Right now, for the Health page. Calling it keeps the live heart rate running for twenty seconds."""
+    health.keep_live()
+    watching = perception.snapshot()
+    return {
+        "live": health.live_view(), "averages": health.averages(10),
+        "watching": {"running": watching["running"], "paused": watching["paused"], "measuring": watching.get("measuring", False)},
+    }
 
 
 @app.get("/wellbeing")

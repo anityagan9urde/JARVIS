@@ -97,7 +97,7 @@ class Perception:
             "running": False, "paused": False, "camera": "off", "face": False, "faces": 0, "owner": None,
             "someone_else": False, "look": None, "quality": None, "mood": None, "calibration": None,
             "enrolled": False, "enrolling": False, "greeting": None, "crashes": 0, "last_crash": None, "pid": None,
-            "home": "unknown", "measuring": False,
+            "home": "unknown", "measuring": False, "live_pulse": False,
         }
 
     # ---------------------------------------------------------------- settings
@@ -183,6 +183,11 @@ class Perception:
 
     def set_hold(self, seconds: float) -> bool:
         return self._send("hold", seconds)
+
+    def set_live_pulse(self, on: bool) -> bool:
+        """Switch the continuous heart rate on or off. Readings arrive as pulse_live events."""
+        self._state["live_pulse"] = bool(on)
+        return self._send("live_pulse", bool(on))
 
     def measure_pulse(self, seconds: float = 30.0) -> bool:
         """Ask for a short burst that reads the pulse from the face. The answer arrives as a vitals event."""

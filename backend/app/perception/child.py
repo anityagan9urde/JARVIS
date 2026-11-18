@@ -31,6 +31,10 @@ HEAD_DOWN_MAX_S = 120.0
 PULSE_FPS = 30.0
 PULSE_MOVE = 0.35            # share of the face width the face may drift before a frame is left out
 PULSE_STRAYS = 15            # this many off-centre frames in a row (half a second) means you really moved
+LIVE_FPS = 15.0              # the live heart rate needs more frames than the mood logic
+LIVE_WINDOW_S = 20.0
+LIVE_MIN_S = 15.0            # the first estimate waits for this much steady video
+LIVE_EVERY_S = 2.0
 
 
 @dataclass
@@ -365,6 +369,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     identity_failed = pose_failed = False
     next_body = next_pose = 0.0
     pulse: dict | None = None
+    live: dict | None = None
     stage = parts.stage(config)
     paused = False
     last = {"status": None, "face": None, "quality": None}
@@ -431,6 +436,8 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     emit({"kind": "mood", "mood": mood, "view": _mood_view(mood, t)})
                 elif name == "hold":
                     stage.set_hold(float(argument))
+                elif name == "live_pulse":
+                    live = (live or new_live_pulse()) if argument else None
                 elif name == "vitals":
                     pulse = {"until": t + float(argument), "samples": [], "centre": None, "lost": None}
             if stop:
@@ -531,6 +538,10 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 if quality != last["quality"]:
                     last["quality"] = quality
                     emit({"kind": "quality", "ok": quality.ok, "issue": quality.issue})
+                if live is not None and quality.ok:
+                    reading = _live_step(live, frame, observation, t)
+                    if reading is not None:
+                        emit(reading)
                 if not quality.ok or observation.bbox is None:
                     mood = stage.feed(FaceObservation(0), None, t)
                 else:
@@ -558,7 +569,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     errors = 0
                     retry_at = t + retry_s
 
-            remaining = 1.0 / fps - (clock() - t)
+            remaining = 1.0 / (max(fps, LIVE_FPS) if live is not None else fps) - (clock() - t)
             if remaining > 0:
                 sleep(remaining)
     finally:
@@ -612,6 +623,46 @@ def _pulse_step(pulse: dict, frame, observation, t: float) -> dict | None:
     if t >= pulse["until"]:
         return finish()
     return None
+
+
+def new_live_pulse() -> dict:
+    from collections import deque
+
+    return {"samples": deque(), "centre": None, "next": None}
+
+
+def _live_step(live: dict, frame, observation, t: float) -> dict | None:
+    """The continuous heart rate: a rolling window of skin colour, estimated every two seconds."""
+    from ..health import rppg
+
+    if not observation.face_count or observation.bbox is None:
+        return None
+    x, y, w, h = observation.bbox
+    centre = (x + w / 2, y + h / 2)
+    samples = live["samples"]
+    if live["centre"] is not None and max(abs(centre[0] - live["centre"][0]), abs(centre[1] - live["centre"][1])) > PULSE_MOVE * max(w, 1):
+        samples.clear()  # a real move spoils the window: start it again
+        live["centre"], live["next"] = centre, None
+        return None
+    previous = live["centre"]
+    live["centre"] = centre if previous is None else (previous[0] * 0.9 + centre[0] * 0.1, previous[1] * 0.9 + centre[1] * 0.1)
+    colour = skin_colour(frame, observation.bbox)
+    if colour is None:
+        return None
+    samples.append((t, *colour))
+    while samples and t - samples[0][0] > LIVE_WINDOW_S:
+        samples.popleft()
+    if t - samples[0][0] < LIVE_MIN_S:
+        return None
+    if live["next"] is None:
+        live["next"] = t
+    if t < live["next"]:
+        return None
+    live["next"] = t + LIVE_EVERY_S
+    reading = rppg.estimate(list(samples))
+    span = samples[-1][0] - samples[0][0]
+    return {"kind": "pulse_live", "bpm": None if reading is None else round(reading.bpm, 1),
+            "quality": 0.0 if reading is None else reading.quality, "fps": round((len(samples) - 1) / span, 1) if span else 0.0}
 
 
 def child_main(config: dict, events, commands) -> None:
