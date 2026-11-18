@@ -216,4 +216,35 @@ export type HealthView = {
   watching: { running: boolean; paused: boolean; measuring: boolean }
   trends: HealthDay[]
   events: { check: string; kind: string; text: string; at: number }[]
+  live?: HealthLive
+  averages?: HealthAverages
+}
+
+export type HealthLive = {
+  fresh: boolean
+  readable: boolean
+  heart: { bpm: number | null; quality: number; live: boolean; settling: boolean; history: [number, number][] }
+  mood: { state: string; label: string; reason: string; since_s: number } | null
+  body: { state: 'sitting' | 'standing' | 'away' | string; since_s: number }
+  posture: { upright: number; word: string } | null
+  eyes: { blink_rate: number; closed_s: number; perclos: number } | null
+  attention: number | null
+  tension: string | null
+}
+
+export type HealthAverages = {
+  minutes: number
+  heart_rate: number | null
+  blink_rate: number | null
+  attention: number | null
+  tension: string | null
+  posture_upright: number | null
+  moods: Record<string, number>
+  body: Record<string, number>
+}
+
+export type HealthLiveReply = {
+  live: HealthLive
+  averages: HealthAverages
+  watching: { running: boolean; paused: boolean; measuring: boolean }
 }
