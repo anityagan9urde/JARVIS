@@ -6,15 +6,16 @@ import { useHealth } from './useJarvis'
 /** Over everything while the alarm sounds or JARVIS is asking whether you are all right. */
 export function AlarmBanner() {
   const health = useHealth()
-  if (!health || (!health.alarm && !health.fall)) return null
-  const asking = health.fall && health.fall.stage !== 'alarm' && !health.alarm
+  // Nothing shows while JARVIS takes its second look: only a confirmed question or an alarm reaches you.
+  if (!health || (!health.alarm && health.fall?.stage !== 'asking')) return null
+  const asking = health.fall?.stage === 'asking' && !health.alarm
   const refresh = (view: Promise<import('./types').HealthView>) => { void view.then(healthState.set).catch(() => undefined) }
 
   if (asking) {
     return (
       <div className="alarm-banner asking" role="alertdialog" aria-live="assertive" aria-label="Are you all right?">
         <p className="alarm-title">Are you all right?</p>
-        <p className="alarm-detail">{health.fall?.stage === 'confirming' ? 'I think you may have fallen. Taking a second look.' : 'I think you may have fallen. If I hear nothing, the alarm sounds.'}</p>
+        <p className="alarm-detail">I think you may have fallen. If I hear nothing, the alarm sounds.</p>
         <p className="alarm-actions"><button onClick={() => refresh(api.fallOk())}>I'm all right</button></p>
       </div>
     )

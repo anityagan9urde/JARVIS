@@ -75,6 +75,10 @@ class Check(Base):
         if abs(y - self.low_y) > STILL:
             self.dropped_at, self.low_y = now, y  # still moving: start the still timer again
             return []
+        if self.last_face is not None and self.last_face >= self.dropped_at:
+            # The face is in view: sitting at the desk, not lying on the floor.
+            self.dropped_at = self.low_y = None
+            return []
         if now - self.dropped_at >= STILL_S:
             return self._fire(now, "A fast drop, then lying low and still for ten seconds.")
         return []
