@@ -80,7 +80,8 @@ class LensDetectionTests(unittest.TestCase):
 
 
 class Senses:
-    def __init__(self, idle=None, covered=(), unavailable=(), answers=None):
+    def __init__(self, idle=None, covered=(), unavailable=(), answers=None, desk_view=True):
+        self.desk_view = desk_view
         self.idle, self.covered_set, self.unavailable = idle, set(covered), set(unavailable)
         self.answers = dict(answers or {})
         self.asked = []
@@ -90,7 +91,8 @@ class Senses:
             idle_s=lambda: self.idle,
             covered=lambda camera: camera in self.covered_set,
             available=lambda camera: camera not in self.unavailable,
-            frames=lambda camera, toward: self.asked.append((camera, toward)) or [b"jpeg-" + camera.encode()],
+            frames=lambda camera: self.asked.append(camera) or [b"jpeg-" + camera.encode()],
+            aim=lambda camera: self.desk_view and camera == "room",
             see=lambda question, frames: self.answers.get(frames[0].decode()[5:], "UNSURE"),
         )
 
@@ -107,20 +109,20 @@ class InvestigationTests(unittest.TestCase):
         senses = Senses(idle=60, answers={"room": "FINE"})
         found = investigate.investigate(senses.build(), "desk")
         self.assertFalse(found.verdict)
-        self.assertEqual(senses.asked, [("room", True)])
+        self.assertEqual(senses.asked, ["room"])
         self.assertIn("turned to the desk", found.trail[-1])
 
     def test_when_the_room_camera_saw_it_the_desk_webcam_looks_first(self):
         senses = Senses(idle=60, answers={"desk": "FINE"})
         found = investigate.investigate(senses.build(), "room")
         self.assertFalse(found.verdict)
-        self.assertEqual(senses.asked, [("desk", False)])
+        self.assertEqual(senses.asked, ["desk"])
 
     def test_a_covered_camera_is_skipped_not_trusted(self):
         senses = Senses(idle=60, covered={"desk"}, answers={"room": "UNSURE"})
         found = investigate.investigate(senses.build(), "desk")
         self.assertIsNone(found.verdict)
-        self.assertEqual(senses.asked, [("room", True)])
+        self.assertEqual(senses.asked, ["room"])
         self.assertTrue(any("covered" in step for step in found.trail))
 
     def test_an_empty_picture_never_clears_a_fall(self):
@@ -138,6 +140,12 @@ class InvestigationTests(unittest.TestCase):
         found = investigate.investigate(senses.build())
         self.assertFalse(found.verdict)
         self.assertIn("not set up", found.trail[0])
+
+    def test_without_a_saved_desk_view_it_says_so_and_never_claims_it_turned(self):
+        senses = Senses(idle=60, answers={"room": "FINE"}, desk_view=False)
+        found = investigate.investigate(senses.build(), "desk")
+        self.assertIn("no saved desk view", found.trail[1])
+        self.assertNotIn("turned", found.trail[-1])
 
     def test_a_failing_sense_is_not_a_crash(self):
         def broken(*args):

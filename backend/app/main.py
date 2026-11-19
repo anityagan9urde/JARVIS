@@ -1271,15 +1271,23 @@ def seconds_since_input() -> float | None:
     return max(0.0, ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000.0)
 
 
-def _camera_frames(camera: str, toward_desk: bool) -> list[bytes]:
+def _aim_camera(camera: str) -> bool:
+    """Turn the room camera to its saved desk view. True only if it turned."""
+    import time as _time
+
+    if camera != "room" or "desk" not in room.settings_view().get("views", []):
+        return False
+    room.go_view("desk")
+    _time.sleep(1.5)   # the head settles and the stream catches up
+    return True
+
+
+def _camera_frames(camera: str) -> list[bytes]:
     import time as _time
 
     if camera == "desk":
         source = perception
     else:
-        if toward_desk and "desk" in room.settings_view().get("views", []):
-            room.go_view("desk")
-            _time.sleep(1.5)   # the head settles and the stream catches up
         if not room_perception.snapshot()["running"]:
             from .room import snapshot
 
@@ -1323,7 +1331,7 @@ def confirm_fall(source: str = "desk", rehearse: bool = False):
 
     # A rehearsal is started with a click, so the keyboard and mouse would always say "fine".
     senses = investigate.Senses(idle_s=(lambda: None) if rehearse else seconds_since_input, covered=_camera_covered, available=_camera_available,
-                                frames=_camera_frames, see=_model_sees)
+                                frames=_camera_frames, see=_model_sees, aim=_aim_camera)
     return investigate.investigate(senses, source)
 
 

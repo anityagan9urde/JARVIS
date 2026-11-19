@@ -43,8 +43,9 @@ class Senses:
     idle_s: Callable[[], float | None]                 # seconds since the last keyboard or mouse input; None if unknown
     covered: Callable[[str], bool]                     # whether a camera's lens is covered
     available: Callable[[str], bool]                   # whether a camera can be used at all
-    frames: Callable[[str, bool], list[bytes]]         # a few pictures from a camera; True = turn it toward the desk first
+    frames: Callable[[str], list[bytes]]               # a few pictures from a camera
     see: Callable[[str, list[bytes]], str | None]      # the local model's answer to LOOK for those pictures
+    aim: Callable[[str], bool] = lambda camera: False  # turn a camera to the desk; True only if it really turned
 
 
 @dataclass
@@ -72,12 +73,15 @@ def investigate(senses: Senses, source: str = "desk") -> Finding:
         if _safe(lambda: senses.covered(camera), False):
             trail.append(f"The {name} is covered, so it cannot help.")
             continue
-        pictures = _safe(lambda: senses.frames(camera, toward_desk), [])
+        turned = toward_desk and _safe(lambda: senses.aim(camera), False)
+        if toward_desk and not turned:
+            trail.append(f"The {name} has no saved desk view, so it looked where it was pointing.")
+        pictures = _safe(lambda: senses.frames(camera), [])
         if not pictures:
             trail.append(f"The {name} gave no pictures.")
             continue
         seen = verdict_of(_safe(lambda: senses.see(LOOK.format(camera=name), pictures), None))
-        turned = " turned to the desk and" if toward_desk else ""
+        turned = " turned to the desk and" if turned else ""
         if seen == "fine":
             trail.append(f"The {name}{turned} saw you sitting or standing normally.")
             return Finding(False, trail)
