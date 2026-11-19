@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { api } from '../api'
 import type { RoomStatus } from '../types'
@@ -15,6 +15,16 @@ function Setup({ status, onSaved }: { status: RoomStatus; onSaved: (next: RoomSt
   const [found, setFound] = useState<{ host: string; ready: boolean }[] | null>(null)
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
+
+  // The address box starts empty: look for the camera straight away and fill it in if exactly one is found.
+  const searched = useRef(false)
+  useEffect(() => {
+    if (searched.current || status.host) return
+    searched.current = true
+    void search()
+  }, [])
+
+  const missing = !host.trim() ? 'the camera address' : !username.trim() ? 'the account name' : (!password && !status.has_password) ? 'the password' : ''
 
   async function search() {
     setBusy('search')
@@ -56,6 +66,7 @@ function Setup({ status, onSaved }: { status: RoomStatus; onSaved: (next: RoomSt
           <span className="view-note">Open the camera, then the gear, Advanced Settings, Camera Account. Use only letters and numbers in the password: Tapo cameras reject some symbols.</span></li>
         <li><span className="row-title">Find the camera on your network.</span>
           <span className="observe-actions"><button className="plain-action" disabled={Boolean(busy)} onClick={() => void search()}>{busy === 'search' ? 'Looking' : 'Find my camera'}</button>
+            {busy === 'search' && <span className="view-note">Looking on your home network.</span>}
             {found && (found.length ? found.map((camera) => (
               <button key={camera.host} className="plain-action" aria-pressed={host === camera.host} onClick={() => setHost(camera.host)}>
                 {camera.host} {camera.ready ? '(ready)' : '(needs the Camera Account)'}
@@ -68,10 +79,11 @@ function Setup({ status, onSaved }: { status: RoomStatus; onSaved: (next: RoomSt
             <label>Account name<input value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" /></label>
             <label>Password<input type="password" value={password} onChange={(event) => setPassword(event.target.value)}
               placeholder={status.has_password ? 'Saved. Type to change it' : ''} autoComplete="new-password" /></label>
-            <button type="submit" className="plain-action" disabled={!host || !username || (!password && !status.has_password) || Boolean(busy)}>
+            <button type="submit" className="plain-action" disabled={Boolean(missing) || Boolean(busy)}>
               {busy === 'save' ? 'Connecting' : 'Save and connect'}
             </button>
           </form>
+          {missing && !busy && <span className="view-note">Fill in {missing} to connect.</span>}
           {status.password_warning && <span className="view-note">{status.password_warning}</span>}</li>
         <li><span className="row-title">Keep it off the internet.</span>
           <span className="view-note">In your router, block internet access for the camera's address, or put it on a guest network that cannot reach your computer except through JARVIS. JARVIS only ever talks to it on your home network. The Tapo app's remote view stops working while it is blocked.</span></li>

@@ -367,3 +367,4 @@ button.row-title:hover { color: #fff; }
 .pad-up { grid-area: up; } .pad-left { grid-area: left; } .pad-right { grid-area: right; } .pad-down { grid-area: down; }
 .room-view { display: inline-flex; gap: 0.8ch; align-items: baseline; }
 .plain-action.quiet { color: var(--ash); font-size: 12px; }
+.plain-action:disabled { opacity: 0.4; cursor: default; }
