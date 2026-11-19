@@ -118,6 +118,8 @@ class Player:
         except RateLimited as exc:
             raise PlayerError("Spotify asked us to slow down. Try again in a minute.") from exc
         except SpotifyError as exc:
+            if "HTTP 403" in str(exc):
+                raise PlayerError("Spotify would not do that right now. It may already be done, or this song does not allow it.") from exc
             raise PlayerError(str(exc)) from exc
 
     # ---------------------------------------------------------------- art

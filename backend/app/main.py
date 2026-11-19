@@ -928,7 +928,7 @@ async def feed_snapshot(feed_id: str):
 
 # ---------------------------------------------------------------- senses: watching and music
 
-OLD_MOOD_MUSIC = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MoodMusic" / "MoodMusic"
+OLD_MOOD_MUSIC = Path(os.environ.get("JARVIS_OLD_MOOD_MUSIC") or Path(os.environ.get("LOCALAPPDATA", Path.home())) / "MoodMusic" / "MoodMusic")
 music = MusicHost(db_session, data_dir() / "moodmusic", OLD_MOOD_MUSIC)
 
 
@@ -1313,6 +1313,10 @@ async def health_loop() -> None:
                 health.on_air(await asyncio.to_thread(current_aqi))
         except asyncio.CancelledError:
             raise
+        except RuntimeError as exc:
+            if "after shutdown" in str(exc):
+                return   # the worker is closing: its thread pool is already gone
+            logging.getLogger(__name__).exception("The health tick failed")
         except Exception:
             logging.getLogger(__name__).exception("The health tick failed")
         await asyncio.sleep(2.0)
