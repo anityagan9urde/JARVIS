@@ -2,7 +2,7 @@
 // Audio goes through Web Audio, so the same graph feeds the speaker and the loudness meter.
 
 import { request } from './api'
-import { matchOutput, type OutputDevice } from './outputMatch'
+import { matchOutput, newHeadset, type OutputDevice } from './outputMatch'
 import { createSpeechQueue } from './speechQueue'
 
 const STORED_OUTPUT = 'jarvis.outputDevice'
@@ -14,6 +14,8 @@ let context: SinkContext | null = null
 let analyser: AnalyserNode | null = null
 let gain: GainNode | null = null
 let playing = 0
+let volume = 1
+let outputs: OutputDevice[] | null = null
 let meter = 0
 const METER_MS = 40
 const listeners = new Set<(level: number) => void>()
@@ -24,10 +26,68 @@ function graph(): { context: SinkContext; analyser: AnalyserNode; gain: GainNode
     analyser = context.createAnalyser()
     analyser.fftSize = 512
     gain = context.createGain()
+    gain.gain.value = volume
     analyser.connect(gain)
     gain.connect(context.destination)
+    watchDevices()
   }
   return { context, analyser, gain }
+}
+
+function stored(): string | null {
+  try { return localStorage.getItem(STORED_OUTPUT) } catch { return null }
+}
+
+function forget() {
+  try { localStorage.removeItem(STORED_OUTPUT) } catch { /* storage may be unavailable */ }
+}
+
+let watching = false
+
+/**
+ * Follow speakers and headsets as they come and go:
+ * a headset that is plugged in or connects takes over; when the chosen speaker disappears, sound goes back
+ * to the Windows default; and while following the default, a change of default is picked up.
+ */
+function watchDevices() {
+  if (watching || !navigator.mediaDevices?.addEventListener) return
+  watching = true
+  void listOutputs().then(async (found) => {
+    outputs = found
+    // A headset already connected at start wins too, unless the owner chose that headset or another one.
+    const headset = newHeadset([], found)
+    const pinned = found.find((device) => device.deviceId === stored())
+    if (headset && !(pinned && newHeadset([], [pinned]))) await setOutput(headset.deviceId)
+  }).catch(() => undefined)
+  navigator.mediaDevices.addEventListener('devicechange', () => { void devicesChanged().catch(() => undefined) })
+}
+
+async function devicesChanged() {
+  const before = outputs
+  const after = await listOutputs()
+  outputs = after
+  if (!before || !context) return
+  const headset = newHeadset(before, after)
+  if (headset) {
+    await setOutput(headset.deviceId)
+    return
+  }
+  const pinned = stored()
+  if (pinned && pinned !== 'default' && !after.some((device) => device.deviceId === pinned)) {
+    forget()
+    await context.setSinkId?.('')
+    return
+  }
+  if (!pinned || pinned === 'default') {
+    // Following Windows: open the audio again so it lands on the new default. Never mid-sentence.
+    if (playing > 0) return
+    const old = context
+    context = null
+    analyser = null
+    gain = null
+    graph()
+    await old.close().catch(() => undefined)
+  }
 }
 
 function measure() {
@@ -55,7 +115,8 @@ export function onLevel(listener: (level: number) => void): () => void {
 
 /** Set the playback volume from 0 to 1. */
 export function setVolume(value: number) {
-  graph().gain.gain.value = Math.max(0, Math.min(1, value))
+  volume = Math.max(0, Math.min(1, value))
+  graph().gain.gain.value = volume
 }
 
 export async function listOutputs(): Promise<OutputDevice[]> {
@@ -72,7 +133,8 @@ export async function setOutput(nameOrId: string): Promise<string> {
   const { context } = graph()
   if (!context.setSinkId) throw new Error('This build cannot choose a speaker.')
   await context.setSinkId(device.deviceId === 'default' ? '' : device.deviceId)
-  try { localStorage.setItem(STORED_OUTPUT, device.deviceId) } catch { /* storage may be unavailable */ }
+  if (device.deviceId === 'default') forget()
+  else try { localStorage.setItem(STORED_OUTPUT, device.deviceId) } catch { /* storage may be unavailable */ }
   return device.label
 }
 

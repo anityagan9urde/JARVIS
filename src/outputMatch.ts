@@ -54,3 +54,20 @@ export function matchOutput(devices: OutputDevice[], wanted: string): OutputDevi
   }
   return bestScore > 0 && !tied ? best : null
 }
+
+const HEADSET = /head(phone|set)|ear(bud|phone)|airpods|buds|rockerz|bluetooth|hands-?free/i
+const HANDS_FREE = /hands-?free/i
+
+function real(device: OutputDevice): boolean {
+  return device.deviceId !== 'default' && device.deviceId !== 'communications' && device.deviceId !== ''
+}
+
+/**
+ * A headset that has just been connected, if any: the way a phone hands its sound to new headphones.
+ * Bluetooth headsets show up twice; the hands-free one is phone-call quality, so the stereo one wins.
+ */
+export function newHeadset(before: OutputDevice[], after: OutputDevice[]): OutputDevice | null {
+  const known = new Set(before.map((device) => device.deviceId))
+  const fresh = after.filter((device) => real(device) && !known.has(device.deviceId) && HEADSET.test(device.label))
+  return fresh.find((device) => !HANDS_FREE.test(device.label)) ?? fresh[0] ?? null
+}
