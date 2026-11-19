@@ -17,7 +17,7 @@ from .. import egress
 
 SPOTIFY_HOSTS = ("api.spotify.com", "accounts.spotify.com")
 ART_HOST = "i.scdn.co"
-ART_KEEP = 40
+ART_KEEP = 120
 KINDS = ("track", "playlist", "album", "artist")
 
 
@@ -76,6 +76,7 @@ class Player:
         self._service = None
         self._lock = threading.Lock()
         self._art: OrderedDict[str, str] = OrderedDict()
+        self._art_lock = threading.Lock()
 
     # ---------------------------------------------------------------- the connection
 
@@ -125,9 +126,10 @@ class Player:
         """An image as a data address, kept for the most recent few. None when it cannot be fetched."""
         if not url or not url.startswith("https://" + ART_HOST + "/"):
             return None
-        if url in self._art:
-            self._art.move_to_end(url)
-            return self._art[url]
+        with self._art_lock:
+            if url in self._art:
+                self._art.move_to_end(url)
+                return self._art[url]
         try:
             data, kind = self.fetch(url)
         except Exception:
@@ -135,9 +137,10 @@ class Player:
         if not kind.startswith("image/"):
             return None
         address = f"data:{kind};base64,{base64.b64encode(data).decode()}"
-        self._art[url] = address
-        while len(self._art) > ART_KEEP:
-            self._art.popitem(last=False)
+        with self._art_lock:
+            self._art[url] = address
+            while len(self._art) > ART_KEEP:
+                self._art.popitem(last=False)
         return address
 
     # ---------------------------------------------------------------- reading
@@ -182,8 +185,14 @@ class Player:
                  "art": _image(p.get("images"), True)} for p in reply.get("items") or [] if p and p.get("uri")]
 
     def with_art(self, entries: list[dict]) -> list[dict]:
-        """Swap each entry's art address for the image itself, for the few the window shows."""
-        return [{**entry, "art": self.art(entry.get("art"))} for entry in entries]
+        """Swap each entry's art address for the image itself, for the few the window shows. Fetched side by side."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        if not entries:
+            return []
+        with ThreadPoolExecutor(max_workers=min(8, len(entries))) as pool:
+            images = list(pool.map(lambda entry: self.art(entry.get("art")), entries))
+        return [{**entry, "art": image} for entry, image in zip(entries, images)]
 
     # ---------------------------------------------------------------- playing
 

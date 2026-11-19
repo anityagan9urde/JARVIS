@@ -1231,9 +1231,9 @@ async def player_status():
 async def player_search(q: str = Query(min_length=1, max_length=100)):
     found = await asyncio.to_thread(_player_call, music.player.search, q)
     # Art for the first few of each kind only: each image is one more trip to Spotify.
-    for key in found:
-        found[key] = await asyncio.to_thread(music.player.with_art, found[key][:6])
-    return found
+    entries = [(key, entry) for key in found for entry in found[key][:6]]
+    pictured = await asyncio.to_thread(music.player.with_art, [entry for _, entry in entries])
+    return {key: [entry for (owner, _), entry in zip(entries, pictured) if owner == key] for key in found}
 
 
 @app.get("/music/playlists")
