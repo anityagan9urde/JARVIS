@@ -51,11 +51,13 @@ class Parts:
     pose: Callable[[str | None], Any] | None = None
     stream: Callable[[str], Any] | None = None   # a network camera, by its rtsp:// address
     brighten: Callable[[Any], tuple] | None = None   # lifts a dim picture for the face models; see light.py
+    blind: Callable[[Any], bool] | None = None        # a covered lens; see light.py
 
 
 # ---------------------------------------------------------------- the real parts
 
 MOTION_EVERY_S = 1.0
+SIGHT_HOLD_S = 1.0   # a covered or uncovered lens must hold this long before it is reported
 
 
 class MotionMeter:
@@ -497,7 +499,7 @@ def real_parts() -> Parts:
     return Parts(
         camera=CameraSource, tracker=lambda path: FaceTracker(path), emotion=emotion,
         identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker, stream=StreamSource,
-        brighten=light.brighten,
+        brighten=light.brighten, blind=light.blind,
     )
 
 
@@ -534,6 +536,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     next_motion = 0.0
     paused = False
     last = {"status": None, "face": None, "quality": None}
+    sight = {"blind": False, "candidate": False, "since": 0.0}   # a covered lens, held a moment before it counts
     last_frame = None
     next_identity = 0.0
     enrolling: dict | None = None
@@ -650,6 +653,13 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     sleep(0.1)
                     continue
                 last_frame = frame
+                if parts.blind is not None:
+                    covered = bool(parts.blind(frame))
+                    if covered != sight["candidate"]:
+                        sight["candidate"], sight["since"] = covered, t
+                    if covered != sight["blind"] and t - sight["since"] >= SIGHT_HOLD_S:
+                        sight["blind"] = covered
+                        emit({"kind": "sight", "blind": covered})
                 wanted = live is not None or pulse is not None
                 capture = getattr(camera, "_cap", None)
                 if wanted and capture is not None and locked is not capture:

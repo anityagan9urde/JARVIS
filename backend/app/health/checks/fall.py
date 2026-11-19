@@ -14,6 +14,7 @@ STILL = 0.08
 STILL_S = 10.0
 GONE_S = 10.0
 VISIBLE = 0.5
+REFOCUS_S = 5.0      # after the lens is uncovered, the picture settles before it counts again
 
 
 def centre(points: dict) -> float | None:
@@ -42,6 +43,8 @@ class Check(Base):
         self.low_y: float | None = None
         self.gone_since: float | None = None
         self.last_face: float | None = None
+        self.blind = False
+        self.seeing_from = 0.0
 
     def _fire(self, now: float, text: str) -> list[Signal]:
         self.dropped_at = self.low_y = self.gone_since = None
@@ -51,7 +54,18 @@ class Check(Base):
         self.fired(now)
         return [Signal("fall", text)]
 
+    def sight(self, blind: bool, now: float) -> None:
+        # A covered lens is not a fall. Covering it looks like one: the hand drops across the body,
+        # then the body vanishes. So whatever was pending is dropped, and nothing counts while it is covered.
+        self.blind = blind
+        self.dropped_at = self.low_y = self.gone_since = None
+        self.history.clear()
+        if not blind:
+            self.seeing_from = now + REFOCUS_S
+
     def pose(self, pose: dict, now: float) -> list[Signal]:
+        if self.blind or now < self.seeing_from:
+            return []
         y = centre(pose.get("points") or {}) if pose.get("visible") else None
         if y is None:
             if self.dropped_at is None:

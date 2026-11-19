@@ -208,7 +208,8 @@ export type HealthView = {
   keep_awake: boolean
   schedule: { start: string; end: string } | null
   alarm: { id: string; reason: string; text: string; since: number } | null
-  fall: { id: string; stage: 'confirming' | 'asking' | 'alarm'; question?: string; ask_id?: string; until?: number; detail: string } | null
+  fall: { id: string; stage: 'confirming' | 'asking' | 'alarm'; question?: string; ask_id?: string; until?: number; detail: string; source?: 'desk' | 'room'; trail?: string[]; seen?: boolean } | null
+  cameras?: { desk_covered: boolean; room_covered: boolean }
   nudges: { id: string; check: string; text: string; at: number }[]
   pulse: { bpm: number; quality: number; at: number } | null
   pulse_note: string

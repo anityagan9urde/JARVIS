@@ -301,6 +301,8 @@ button.row-title:hover { color: #fff; }
 .alarm-banner.asking { background: radial-gradient(ellipse 70% 45% at 50% 50%, rgba(255, 190, 90, 0.22), rgba(8, 10, 14, 0.9) 70%); animation: none; }
 .alarm-title { font-size: clamp(40px, 7vw, 88px); font-weight: 300; color: #fff; margin: 0; }
 .alarm-detail { color: var(--bone); font-size: 18px; max-width: 40ch; margin: 0; }
+.alarm-trail { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--ash); font-size: 13.5px; max-width: 52ch; }
+.alarm-trail li::before { content: "· "; color: var(--ember); }
 .alarm-actions { display: flex; gap: 3ch; align-items: baseline; flex-wrap: wrap; justify-content: center; }
 .alarm-actions button { font-size: 22px; color: #fff; text-decoration: underline; text-decoration-color: var(--ember); text-underline-offset: 6px; }
 .alarm-hint { color: var(--ash); font-size: 14px; }

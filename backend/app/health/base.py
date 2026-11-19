@@ -34,6 +34,10 @@ class Check:
     def mood(self, state: str, now: float) -> None:
         return None
 
+    def sight(self, blind: bool, now: float) -> None:
+        """The camera was covered (blind) or uncovered. What it shows meanwhile is not the owner."""
+        return None
+
     def air(self, aqi: float | None, now: float) -> list[Signal]:
         return []
 

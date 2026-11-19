@@ -81,6 +81,7 @@ export const api = {
   stopAlarm: () => request<HealthView>('POST', '/wellbeing/alarm/stop', {}),
   ackNudge: (id: string) => request('POST', '/wellbeing/nudges/' + id + '/ack', {}),
   fallOk: () => request<HealthView>('POST', '/wellbeing/fall/ok', {}),
+  fallRehearse: () => request<{ verdict: 'fallen' | 'fine' | 'unsure'; trail: string[] }>('POST', '/wellbeing/fall/rehearse', {}),
   healthReply: (text: string) => request<{ answered: boolean }>('POST', '/wellbeing/reply', { text }),
   learnPosture: () => request<HealthView>('POST', '/wellbeing/posture/learn', {}),
   measurePulse: () => request<HealthView>('POST', '/wellbeing/pulse', {}),
