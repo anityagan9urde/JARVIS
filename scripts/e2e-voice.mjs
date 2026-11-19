@@ -40,6 +40,8 @@ child.on('exit', () => {
   if (!(report.outputs > 0)) problems.push('no audio outputs were listed')
   if (!(report.named > 0)) problems.push('speaker names were not readable')
   if (!(report.peakLevel > 0.01)) problems.push('no loudness was measured while speaking')
+  if (!report.bargeHeardAudio) problems.push('the long answer never started playing')
+  if (!(report.bargeStopMs < 400) || report.bargeStillSpeaking) problems.push('stopping did not silence the voice quickly')
   if (report.switchError) problems.push('could not switch speaker: ' + report.switchError)
   if (report.microphoneOpenedWithoutGrant) problems.push('the microphone opened without a grant')
   if (report.cameraOpenedWithoutGrant) problems.push('the camera opened without a grant')

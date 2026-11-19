@@ -3,6 +3,7 @@
 
 import { request } from './api'
 import { matchOutput, type OutputDevice } from './outputMatch'
+import { createSpeechQueue } from './speechQueue'
 
 const STORED_OUTPUT = 'jarvis.outputDevice'
 
@@ -12,7 +13,6 @@ export type ClientAction = { name: string; arguments: Record<string, unknown> }
 let context: SinkContext | null = null
 let analyser: AnalyserNode | null = null
 let gain: GainNode | null = null
-let queue: Promise<void> = Promise.resolve()
 let playing = 0
 let meter = 0
 const METER_MS = 40
@@ -93,13 +93,16 @@ export async function audioContext(): Promise<AudioContext> {
   return context
 }
 
-async function play(bytes: ArrayBuffer, loudness = 1): Promise<void> {
+async function play(bytes: ArrayBuffer, loudness = 1, signal?: AbortSignal): Promise<void> {
   const { context, analyser } = graph()
   if (context.state === 'suspended') await context.resume()
   await restoreOutput().catch(() => undefined)
   const buffer = await context.decodeAudioData(bytes)
+  if (signal?.aborted) return
   await new Promise<void>((resolve) => {
     const source = context.createBufferSource()
+    // Stopping speech cuts this sentence at once.
+    signal?.addEventListener('abort', () => { try { source.stop() } catch { /* not started or already ended */ } }, { once: true })
     source.buffer = buffer
     if (loudness < 1) {
       const quieter = context.createGain()
@@ -128,16 +131,30 @@ function decode(base64: string): ArrayBuffer {
   return bytes.buffer
 }
 
-/** Say text aloud with JARVIS's local voice. Sentences queue, so nothing overlaps. */
-export function speak(text: string, options: { soft?: boolean } = {}): Promise<void> {
-  const spoken = text.trim()
-  if (!spoken) return Promise.resolve()
-  const next = queue.then(async () => {
-    const result = await request<{ audio_base64: string }>('POST', '/speak', { text: spoken })
-    await play(decode(result.audio_base64), options.soft ? 0.5 : 1)
-  })
-  queue = next.catch(() => undefined)
-  return next
+const speech = createSpeechQueue<ArrayBuffer>({
+  synth: async (text) => decode((await request<{ audio_base64: string }>('POST', '/speak', { text })).audio_base64),
+  play: (audio, options, signal) => play(audio, options.soft ? 0.5 : 1, signal),
+})
+
+/**
+ * Say text aloud with JARVIS's local voice, a sentence at a time. Long replies are spoken in brief.
+ * `whole` speaks every sentence, for text the agent asked to have read out.
+ */
+export function speak(text: string, options: { soft?: boolean; whole?: boolean } = {}): Promise<void> {
+  return speech.say(text, options)
+}
+
+/** Stop talking at once, and drop anything still waiting to be said. */
+export function stopSpeaking(): void {
+  speech.stop()
+}
+
+export function isSpeaking(): boolean {
+  return speech.speaking()
+}
+
+export function onSpeaking(listener: (speaking: boolean) => void): () => void {
+  return speech.subscribe(listener)
 }
 
 /** Carry out the actions the agent asked the interface to perform. Returns notes about failures. */
@@ -145,7 +162,7 @@ export async function runClientActions(actions: ClientAction[]): Promise<string[
   const problems: string[] = []
   for (const action of actions) {
     try {
-      if (action.name === 'speak') await speak(String(action.arguments.text ?? ''))
+      if (action.name === 'speak') await speak(String(action.arguments.text ?? ''), { whole: true })
       else if (action.name === 'set_output_device') await setOutput(String(action.arguments.device ?? ''))
     } catch (cause) {
       problems.push(cause instanceof Error ? cause.message : 'A voice action failed')
