@@ -332,7 +332,7 @@ class Agent:
 
     async def _execute(self, state: dict, messages: list[dict], tool: Tool, arguments: dict) -> None:
         ok, output, seconds = await self._invoke(state, tool, arguments)
-        if tool.tier == "client":
+        if tool.tier == "client" or (ok and tool.show_in_interface):
             state["client_actions"].append({"name": tool.name, "arguments": arguments})
         elif ok and tool.tier in ("act", "review"):
             state["changed"] = True

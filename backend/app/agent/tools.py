@@ -23,6 +23,7 @@ class Tool:
     parameters: dict
     tier: str
     handler: Callable[..., Awaitable[Any]] | None = None
+    show_in_interface: bool = False   # also hand the call to the interface, as a client tool would
 
     def __post_init__(self):
         if not NAME.match(self.name):
