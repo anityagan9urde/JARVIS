@@ -58,9 +58,8 @@ function Heart({ live, watching, measuring, onStartWatching }: { live: HealthLiv
   let caption = 'beats a minute, read from tiny colour changes in your face'
   if (!watching) caption = 'Watching is off, so I cannot see your face.'
   else if (measuring) caption = 'Measuring closely. Keep still.'
-  else if (!live?.readable && live?.body.state !== 'away') caption = 'I can see you, but the light is too low to read your skin.'
-  else if (live?.body.state === 'away') caption = 'Come back to the desk and I will pick it up.'
-  else if (bpm === null) caption = 'Settling. Sit still for about twenty seconds.'
+  else if (live?.body.state === 'away' && bpm === null) caption = 'Come back to the desk and I will pick it up.'
+  else if (bpm === null) caption = 'Settling. Sit still, facing the camera, for about twenty seconds.'
   else if ((live?.heart.quality ?? 0) < 0.45) caption = 'beats a minute, a rough reading. Stillness and light make it steadier.'
   return (
     <section className="heart" aria-label="Heart rate">

@@ -31,6 +31,7 @@ FALL_ASK_S = 30.0
 MINUTE_S = 60.0
 AIR_RECHECK_S = 600.0
 PULSE_RANGE = (40.0, 180.0)
+CLOSE_AGREEMENT = 0.5
 LIVE_KEEP_S = 20.0       # the Health page keeps the live heart rate running while it is open
 LIVE_RESEND_S = 15.0     # say it again now and then, in case the camera process restarted
 FRESH_S = 5.0
@@ -369,7 +370,8 @@ class HealthModule:
 
     def _pulse(self, event: dict, now: float) -> None:
         bpm, quality = event.get("bpm"), float(event.get("quality") or 0.0)
-        if bpm is None or quality < rppg.MIN_QUALITY or not PULSE_RANGE[0] <= float(bpm) <= PULSE_RANGE[1]:
+        # A close reading's quality is the share of its windows that agree: keep it when most of them do.
+        if bpm is None or quality < CLOSE_AGREEMENT or not PULSE_RANGE[0] <= float(bpm) <= PULSE_RANGE[1]:
             self.pulse_note = event.get("detail") or "That reading was too noisy to keep. Sit still in good light and try again."
             return
         self.pulse = {"bpm": round(float(bpm), 1), "quality": round(quality, 2), "at": now}

@@ -64,7 +64,7 @@ class SmoothingTests(unittest.TestCase):
         self.assertIsNone(heart.bpm(0.0))
         for t, bpm in ((0, 70), (2, 74), (4, 140), (6, 72)):
             heart.add(t, bpm, 0.8)
-        self.assertEqual(heart.bpm(6.0), 73)  # one wild reading does not move it much
+        self.assertEqual(heart.bpm(6.0), 72)  # the wild reading is left out of the agreeing ones
 
     def test_ignores_poor_and_impossible_readings(self):
         heart = live.Heart()

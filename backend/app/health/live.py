@@ -8,7 +8,9 @@ from __future__ import annotations
 from collections import deque
 from statistics import median
 
-GOOD_QUALITY = 0.3
+GOOD_QUALITY = 0.18   # loose: agreement between estimates is the real test
+AGREE_BPM = 6.0
+RECENT = 5            # agreement is judged over the last few estimates
 PULSE_RANGE = (40.0, 180.0)
 WINDOW_S = 20.0       # the shown heart rate is the median of this window
 MIN_READINGS = 3
@@ -22,6 +24,7 @@ class Heart:
         self.readings: deque = deque()
         self.qualities: deque = deque()
         self._history: deque = deque()
+        self._shown: float | None = None
 
     def add(self, at: float, bpm: float | None, quality: float) -> bool:
         if bpm is None or quality < GOOD_QUALITY or not PULSE_RANGE[0] <= bpm <= PULSE_RANGE[1]:
@@ -40,10 +43,24 @@ class Heart:
                 queue_.popleft()
 
     def bpm(self, now: float) -> int | None:
-        recent = [value for at, value in self.readings if now - at <= WINDOW_S]
+        """The rate the last few estimates agree on, or None while they scatter."""
+        recent = [value for at, value in self.readings if now - at <= WINDOW_S][-RECENT:]
         if len(recent) < MIN_READINGS:
+            self._shown = None
             return None
-        return int(round(median(recent)))
+        if self._shown is not None:
+            # Hold the shown rate while a couple of recent estimates still back it; a short blip passes by.
+            backing = [value for value in recent if abs(value - self._shown) <= AGREE_BPM]
+            if len(backing) >= 2:
+                self._shown = float(median(backing))
+                return int(round(self._shown))
+        middle = median(recent)
+        agreeing = [value for value in recent if abs(value - middle) <= AGREE_BPM]
+        needed = MIN_READINGS if self._shown is None else 4
+        if len(agreeing) < needed:
+            return None
+        self._shown = float(median(agreeing))
+        return int(round(self._shown))
 
     def quality(self, now: float) -> float:
         recent = [value for at, value in self.qualities if now - at <= WINDOW_S]

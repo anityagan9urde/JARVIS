@@ -39,12 +39,16 @@ class PulseBurstTests(unittest.TestCase):
         result, _ = self.run_frames(burst(), frames)
         self.assertIsNone(result)
 
-    def test_really_moving_away_stops_the_reading(self):
+    def test_shifting_once_re_centres_and_carries_on(self):
         frames = [seen()] * 60 + [seen(x=430)] * 60
-        result, index = self.run_frames(burst(), frames)
+        result, _ = self.run_frames(burst(), frames)
+        self.assertIsNone(result)
+
+    def test_moving_again_and_again_stops_the_reading(self):
+        frames = [seen()] * 40 + [seen(x=430)] * 40 + [seen(x=270)] * 40 + [seen(x=430)] * 40 + [seen(x=270)] * 40
+        result, index = self.run_frames(burst(seconds=20.0), frames)
         self.assertIsNotNone(result)
         self.assertIn("moved", result["detail"])
-        self.assertLess(index, 90)
 
     def test_losing_the_face_for_three_seconds_stops_it(self):
         frames = [seen()] * 30 + [GONE] * 120
