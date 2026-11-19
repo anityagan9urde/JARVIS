@@ -29,6 +29,8 @@ EYES_CLOSED = 0.3            # Mood Music's PERCLOS line
 HEAD_DOWN_KEEP_S = 5.0       # a face lost after this long with eyes closed is a head on the desk
 HEAD_DOWN_MAX_S = 120.0
 PULSE_FPS = 30.0
+PULSE_MOVE = 0.35            # share of the face width the face may drift before a frame is left out
+PULSE_STRAYS = 15            # this many off-centre frames in a row (half a second) means you really moved
 
 
 @dataclass
@@ -288,6 +290,35 @@ def _ensure_emotion_model(path: str | None) -> None:
     temporary.replace(target)
 
 
+def quiet_session_options():
+    """ONNX Runtime on one thread that sleeps between frames.
+
+    By default it starts a thread per core that spins while it waits. Next to MediaPipe's own
+    threads that spinning cost about 11% of the whole processor; one quiet thread costs under 1%.
+    """
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 1
+    options.inter_op_num_threads = 1
+    options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+    options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+    return options
+
+
+def _quiet_emotion(model):
+    """Rebuild the emotion model's session with quiet options. Keeps the original if that fails."""
+    try:
+        import onnxruntime as ort
+
+        recognizer = model._rec
+        path = recognizer.ort_session._model_path
+        recognizer.ort_session = ort.InferenceSession(path, sess_options=quiet_session_options(), providers=["CPUExecutionProvider"])
+    except Exception:
+        log.warning("Could not quieten the emotion model's threads", exc_info=True)
+    return model
+
+
 def real_parts() -> Parts:
     import cv2
     from moodmusic.vision.camera import CameraSource
@@ -297,7 +328,7 @@ def real_parts() -> Parts:
 
     def emotion(path):
         _ensure_emotion_model(path)
-        return HSEmotionModel()
+        return _quiet_emotion(HSEmotionModel())
 
     def encode(frame) -> bytes:
         ok, data = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
@@ -561,11 +592,19 @@ def _pulse_step(pulse: dict, frame, observation, t: float) -> dict | None:
         centre = (x + w / 2, y + h / 2)
         if pulse["centre"] is None:
             pulse["centre"] = centre
-        elif max(abs(centre[0] - pulse["centre"][0]), abs(centre[1] - pulse["centre"][1])) > 0.15 * max(w, 1):
-            return finish("You moved, so the reading stopped. Keep still for 30 seconds and try again.")
-        colour = skin_colour(frame, observation.bbox)
-        if colour is not None:
-            pulse["samples"].append((t, *colour))
+        if max(abs(centre[0] - pulse["centre"][0]), abs(centre[1] - pulse["centre"][1])) > PULSE_MOVE * max(w, 1):
+            # An odd frame is left out. Many in a row means you moved. Early on, the anchor itself was the odd one.
+            pulse["strays"] = pulse.get("strays", 0) + 1
+            if len(pulse["samples"]) < 5:
+                pulse["centre"], pulse["strays"] = centre, 0
+                pulse["samples"].clear()
+            elif pulse["strays"] >= PULSE_STRAYS:
+                return finish("You moved, so the reading stopped. Keep still for 30 seconds and try again.")
+        else:
+            pulse["strays"] = 0
+            colour = skin_colour(frame, observation.bbox)
+            if colour is not None:
+                pulse["samples"].append((t, *colour))
     else:
         pulse["lost"] = pulse["lost"] if pulse["lost"] is not None else t
         if t - pulse["lost"] > 3.0:

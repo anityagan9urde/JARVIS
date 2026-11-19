@@ -116,6 +116,23 @@ class FallTests(unittest.TestCase):
             signals += check.pose(pose(shoulder_y=0.86, nose_y=0.81), t)
         self.assertEqual(kinds(signals), ["fall"])
 
+    def test_sitting_down_quickly_at_the_desk_is_not_a_fall(self):
+        # A desk webcam sees a seated person low in the frame. Dropping into the chair is fast,
+        # then still, but the face stays in view: nobody on the floor looks into the webcam.
+        check = fall.Check()
+        signals = []
+        t = 0.0
+        for _ in range(6):
+            signals += check.pose(pose(shoulder_y=0.50, nose_y=0.30), t)
+            t += 0.5
+        signals += check.pose(pose(shoulder_y=0.92, nose_y=0.70), t)
+        for _ in range(40):
+            t += 0.5
+            signals += check.pose(pose(shoulder_y=0.92, nose_y=0.70), t)
+            if t == int(t):
+                signals += check.body(body(face=True), t)
+        self.assertEqual(signals, [])
+
     def test_sitting_down_slowly_is_not_a_fall(self):
         check = fall.Check()
         signals = []
