@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthView, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -69,6 +69,7 @@ export const api = {
   musicDevice: (id: string) => request<MusicStatus>('POST', '/music/device', { id }),
   musicLogin: () => request<MusicStatus>('POST', '/music/login', {}),
   wellbeing: () => request<HealthView>('GET', '/wellbeing'),
+  wellbeingLive: () => request<HealthLiveReply>('POST', '/wellbeing/live', {}),
   wellbeingSettings: (body: { checks?: Record<string, boolean>; keep_awake?: boolean; schedule?: { start: string; end: string } | null }) =>
     request<HealthView>('POST', '/wellbeing/settings', body),
   stopAlarm: () => request<HealthView>('POST', '/wellbeing/alarm/stop', {}),

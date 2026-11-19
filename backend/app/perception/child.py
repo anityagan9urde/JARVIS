@@ -31,6 +31,11 @@ HEAD_DOWN_MAX_S = 120.0
 PULSE_FPS = 30.0
 PULSE_MOVE = 0.35            # share of the face width the face may drift before a frame is left out
 PULSE_STRAYS = 15            # this many off-centre frames in a row (half a second) means you really moved
+PULSE_MOVES = 3              # re-centre after a move; stop only after this many
+LIVE_FPS = 15.0              # the live heart rate needs more frames than the mood logic
+LIVE_WINDOW_S = 20.0
+LIVE_MIN_S = 15.0            # the first estimate waits for this much steady video
+LIVE_EVERY_S = 2.0
 
 
 @dataclass
@@ -87,8 +92,58 @@ class PoseTracker:
         self._landmarker.close()
 
 
-def skin_colour(frame, bbox) -> tuple[float, float, float] | None:
-    """Mean red, green and blue of the forehead and both cheeks, from the face box."""
+# Face mesh points that outline skin with the strongest pulse: the forehead and both cheeks.
+FOREHEAD = [10, 109, 67, 103, 104, 69, 108, 151, 337, 299, 333, 332, 297, 338, 9, 107, 66, 336, 296]
+LEFT_CHEEK = [117, 118, 119, 100, 126, 142, 203, 206, 207, 187, 123, 50, 101, 36, 205]
+RIGHT_CHEEK = [346, 347, 348, 329, 355, 371, 423, 426, 427, 411, 352, 280, 330, 266, 425]
+
+
+def _mesh_skin(frame, landmarks) -> tuple[float, float, float] | None:
+    import cv2
+    import numpy as np
+
+    height, width = frame.shape[:2]
+    points = np.asarray(landmarks)[:, :2] * (width, height)
+    mask = np.zeros((height, width), dtype=np.uint8)
+    for region in (FOREHEAD, LEFT_CHEEK, RIGHT_CHEEK):
+        hull = cv2.convexHull(points[region].astype(np.int32))
+        cv2.fillConvexPoly(mask, hull, 255)
+    if cv2.countNonZero(mask) < 50:
+        return None
+    blue, green, red, _ = cv2.mean(frame, mask=mask)
+    return red, green, blue
+
+
+def lock_camera(camera, on: bool) -> bool:
+    """Hold exposure and white balance still during a pulse reading, then hand them back.
+
+    Automatic exposure moves skin colour far more than a heartbeat does. Returns False when the camera
+    offers no controls.
+    """
+    import cv2
+
+    capture = getattr(camera, "_cap", None)
+    if capture is None or not hasattr(capture, "set"):
+        return False
+    try:
+        if on:
+            capture.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.25)
+            capture.set(cv2.CAP_PROP_AUTO_WB, 0)
+        else:
+            capture.set(cv2.CAP_PROP_AUTO_EXPOSURE, 0.75)
+            capture.set(cv2.CAP_PROP_AUTO_WB, 1)
+    except Exception:
+        log.warning("The camera would not change its automatic settings", exc_info=True)
+        return False
+    return True
+
+
+def skin_colour(frame, bbox, landmarks=None) -> tuple[float, float, float] | None:
+    """Mean red, green and blue of the forehead and both cheeks: from the face mesh when there is one, else the face box."""
+    if landmarks is not None and len(landmarks) >= 468:
+        found = _mesh_skin(frame, landmarks)
+        if found is not None:
+            return found
     x, y, w, h = bbox
     height, width = frame.shape[:2]
     regions = ((0.30, 0.70, 0.08, 0.25), (0.15, 0.35, 0.45, 0.65), (0.65, 0.85, 0.45, 0.65))
@@ -365,6 +420,8 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     identity_failed = pose_failed = False
     next_body = next_pose = 0.0
     pulse: dict | None = None
+    live: dict | None = None
+    locked = None   # the capture whose exposure is held still for a pulse reading
     stage = parts.stage(config)
     paused = False
     last = {"status": None, "face": None, "quality": None}
@@ -375,7 +432,10 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     retry_at = 0.0
 
     def release():
-        nonlocal camera
+        nonlocal camera, locked
+        if camera is not None and locked is not None:
+            lock_camera(camera, False)
+        locked = None
         if camera is not None:
             try:
                 camera.release()
@@ -431,6 +491,8 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     emit({"kind": "mood", "mood": mood, "view": _mood_view(mood, t)})
                 elif name == "hold":
                     stage.set_hold(float(argument))
+                elif name == "live_pulse":
+                    live = (live or new_live_pulse()) if argument else None
                 elif name == "vitals":
                     pulse = {"until": t + float(argument), "samples": [], "centre": None, "lost": None}
             if stop:
@@ -478,6 +540,14 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     sleep(0.1)
                     continue
                 last_frame = frame
+                wanted = live is not None or pulse is not None
+                capture = getattr(camera, "_cap", None)
+                if wanted and capture is not None and locked is not capture:
+                    lock_camera(camera, True)
+                    locked = capture
+                elif not wanted and locked is not None:
+                    lock_camera(camera, False)
+                    locked = None
                 observation = tracker.process(frame, int(t * 1000))
                 face = observation.face_count > 0
 
@@ -531,6 +601,11 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 if quality != last["quality"]:
                     last["quality"] = quality
                     emit({"kind": "quality", "ok": quality.ok, "issue": quality.issue})
+                if live is not None:
+                    # The pulse needs only a face and its skin. The picture-quality gate is for the mood model.
+                    reading = _live_step(live, frame, observation, t)
+                    if reading is not None:
+                        emit(reading)
                 if not quality.ok or observation.bbox is None:
                     mood = stage.feed(FaceObservation(0), None, t)
                 else:
@@ -558,7 +633,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     errors = 0
                     retry_at = t + retry_s
 
-            remaining = 1.0 / fps - (clock() - t)
+            remaining = 1.0 / (max(fps, LIVE_FPS) if live is not None else fps) - (clock() - t)
             if remaining > 0:
                 sleep(remaining)
     finally:
@@ -578,7 +653,7 @@ def _pulse_step(pulse: dict, frame, observation, t: float) -> dict | None:
 
     def finish(detail: str = "") -> dict:
         samples = pulse["samples"]
-        reading = rppg.estimate(samples) if not detail else None
+        reading = rppg.consensus(samples) if not detail else None
         span = (samples[-1][0] - samples[0][0]) if len(samples) > 1 else 0.0
         if reading is None and not detail:
             detail = "Not enough steady video to read a pulse. Sit still, facing the camera, in good light."
@@ -599,10 +674,14 @@ def _pulse_step(pulse: dict, frame, observation, t: float) -> dict | None:
                 pulse["centre"], pulse["strays"] = centre, 0
                 pulse["samples"].clear()
             elif pulse["strays"] >= PULSE_STRAYS:
-                return finish("You moved, so the reading stopped. Keep still for 30 seconds and try again.")
+                # A real shift: follow the face and carry on. The agreement check drops the disturbed stretch.
+                pulse["moves"] = pulse.get("moves", 0) + 1
+                if pulse["moves"] >= PULSE_MOVES:
+                    return finish("You moved, so the reading stopped. Keep still for 30 seconds and try again.")
+                pulse["centre"], pulse["strays"] = centre, 0
         else:
             pulse["strays"] = 0
-            colour = skin_colour(frame, observation.bbox)
+            colour = skin_colour(frame, observation.bbox, getattr(observation, "landmarks", None))
             if colour is not None:
                 pulse["samples"].append((t, *colour))
     else:
@@ -612,6 +691,48 @@ def _pulse_step(pulse: dict, frame, observation, t: float) -> dict | None:
     if t >= pulse["until"]:
         return finish()
     return None
+
+
+def new_live_pulse() -> dict:
+    from collections import deque
+
+    return {"samples": deque(), "centre": None, "next": None, "last": None}
+
+
+def _live_step(live: dict, frame, observation, t: float) -> dict | None:
+    """The continuous heart rate: a rolling window of skin colour, estimated every two seconds."""
+    from ..health import rppg
+
+    if not observation.face_count or observation.bbox is None:
+        return None
+    x, y, w, h = observation.bbox
+    centre = (x + w / 2, y + h / 2)
+    samples = live["samples"]
+    if live["centre"] is not None and max(abs(centre[0] - live["centre"][0]), abs(centre[1] - live["centre"][1])) > PULSE_MOVE * max(w, 1):
+        samples.clear()  # a real move spoils the window: start it again
+        live["centre"], live["next"] = centre, None
+        return None
+    previous = live["centre"]
+    live["centre"] = centre if previous is None else (previous[0] * 0.9 + centre[0] * 0.1, previous[1] * 0.9 + centre[1] * 0.1)
+    colour = skin_colour(frame, observation.bbox, getattr(observation, "landmarks", None))
+    if colour is None:
+        return None
+    samples.append((t, *colour))
+    while samples and t - samples[0][0] > LIVE_WINDOW_S:
+        samples.popleft()
+    if t - samples[0][0] < LIVE_MIN_S:
+        return None
+    if live["next"] is None:
+        live["next"] = t
+    if t < live["next"]:
+        return None
+    live["next"] = t + LIVE_EVERY_S
+    reading = rppg.estimate(list(samples), live.get("last"))
+    if reading is not None and reading.quality >= 0.18:
+        live["last"] = reading.bpm
+    span = samples[-1][0] - samples[0][0]
+    return {"kind": "pulse_live", "bpm": None if reading is None else round(reading.bpm, 1),
+            "quality": 0.0 if reading is None else reading.quality, "fps": round((len(samples) - 1) / span, 1) if span else 0.0}
 
 
 def child_main(config: dict, events, commands) -> None:

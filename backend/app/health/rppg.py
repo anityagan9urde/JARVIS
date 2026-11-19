@@ -15,6 +15,9 @@ MIN_FPS = 12.0
 LOW_HZ, HIGH_HZ = 0.7, 3.0  # 42 to 180 beats per minute
 WINDOW_S = 1.6
 MIN_QUALITY = 0.35
+TRACK_BPM = 12.0       # a candidate this close to the last good rate is preferred...
+TRACK_SHARE = 0.6      # ...if it is at least this strong next to the best one
+AGREE_BPM = 6.0
 
 
 @dataclass(frozen=True)
@@ -23,8 +26,13 @@ class Pulse:
     quality: float  # share of in-band power near the peak, 0 to 1
 
 
-def estimate(samples: list[tuple[float, float, float, float]]) -> Pulse | None:
-    """samples: (time in seconds, red, green, blue). Returns None when there is too little to go on."""
+def estimate(samples: list[tuple[float, float, float, float]], previous: float | None = None) -> Pulse | None:
+    """samples: (time in seconds, red, green, blue). Returns None when there is too little to go on.
+
+    A heartbeat leaves a second harmonic, so each candidate is scored by its own power plus its double's,
+    capped so a slower rhythm cannot win just by sitting under the real one. With `previous`, a candidate
+    near the last good rate is kept unless something much stronger appears.
+    """
     if len(samples) < 2:
         return None
     data = np.asarray(sorted(samples), dtype=float)
@@ -52,17 +60,57 @@ def estimate(samples: list[tuple[float, float, float, float]]) -> Pulse | None:
     signal = signal - signal.mean()
     if not np.any(signal):
         return None
-    padded = len(signal) * 4
+    padded = max(len(signal) * 4, 4096)
     spectrum = np.abs(np.fft.rfft(signal * np.hanning(len(signal)), n=padded)) ** 2
     frequencies = np.fft.rfftfreq(padded, 1.0 / RATE)
     band = (frequencies >= LOW_HZ) & (frequencies <= HIGH_HZ)
-    if not np.any(band) or spectrum[band].sum() <= 0:
+    total = spectrum[band].sum()
+    if not np.any(band) or total <= 0:
         return None
-    in_band = spectrum[band]
-    band_frequencies = frequencies[band]
-    peak = int(np.argmax(in_band))
-    peak_hz = band_frequencies[peak]
-    near = np.abs(band_frequencies - peak_hz) <= 0.1  # the peak and its first neighbours
-    harmonic = np.abs(band_frequencies - 2 * peak_hz) <= 0.1
-    quality = float((in_band[near].sum() + in_band[harmonic].sum()) / in_band.sum())
-    return Pulse(bpm=float(peak_hz * 60.0), quality=round(min(1.0, quality), 3))
+
+    def power(hz: float) -> float:
+        return float(spectrum[np.abs(frequencies - hz) <= 0.1].sum())
+
+    peaks = [index for index in np.where(band)[0]
+             if 0 < index < len(spectrum) - 1 and spectrum[index] >= spectrum[index - 1] and spectrum[index] >= spectrum[index + 1]]
+    if not peaks:
+        return None
+    scored = []
+    for index in peaks:
+        hz = float(frequencies[index])
+        own = power(hz)
+        scored.append((own + min(power(2 * hz), own), hz))
+    scored.sort(reverse=True)
+    best_score, best_hz = scored[0]
+    if previous is not None:
+        close = [(score, hz) for score, hz in scored if abs(hz * 60 - previous) <= TRACK_BPM and score >= TRACK_SHARE * best_score]
+        if close:
+            best_score, best_hz = close[0]
+    quality = min(1.0, best_score / total)
+    return Pulse(bpm=float(best_hz * 60.0), quality=round(quality, 3))
+
+
+def consensus(samples: list[tuple[float, float, float, float]], window_s: float = MIN_SECONDS + 2.0, step_s: float = 2.0) -> Pulse | None:
+    """A close reading: estimates over sliding windows, kept only if most of them agree.
+
+    The quality is the share of windows that agree with the answer, so a scattered reading scores low.
+    """
+    if len(samples) < 2:
+        return None
+    ordered = sorted(samples)
+    start, end = ordered[0][0], ordered[-1][0]
+    estimates = []
+    previous = None
+    moment = start
+    while moment + window_s <= end + 1e-6:
+        part = [sample for sample in ordered if moment <= sample[0] < moment + window_s]
+        reading = estimate(part, previous)
+        if reading is not None:
+            estimates.append(reading.bpm)
+            previous = reading.bpm
+        moment += step_s
+    if len(estimates) < 3:
+        return None
+    middle = float(np.median(estimates))
+    agreeing = [bpm for bpm in estimates if abs(bpm - middle) <= AGREE_BPM]
+    return Pulse(bpm=float(np.median(agreeing)), quality=round(len(agreeing) / len(estimates), 3))

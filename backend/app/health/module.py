@@ -11,12 +11,13 @@ import re
 import threading
 import time
 import uuid
+from collections import deque
 from datetime import date, datetime, timedelta
-from statistics import mean
+from statistics import mean, median
 from typing import Callable
 
 from .. import vault
-from . import rppg, store
+from . import live, rppg, store
 from .base import Signal
 from .checks import default_checks
 
@@ -30,6 +31,10 @@ FALL_ASK_S = 30.0
 MINUTE_S = 60.0
 AIR_RECHECK_S = 600.0
 PULSE_RANGE = (40.0, 180.0)
+CLOSE_AGREEMENT = 0.5
+LIVE_KEEP_S = 20.0       # the Health page keeps the live heart rate running while it is open
+LIVE_RESEND_S = 15.0     # say it again now and then, in case the camera process restarted
+FRESH_S = 5.0
 FINE = re.compile(r"\b(ok|okay|fine|yes|yeah|yep|alright|all right|i'?m good|not hurt)\b", re.IGNORECASE)
 
 
@@ -45,7 +50,7 @@ def _minutes(clock: str) -> int:
 class HealthModule:
     def __init__(self, connect, clock: Callable[[], float] = time.time, confirm_fall: Callable[[], bool | None] | None = None,
                  measure_pulse: Callable[[float], None] | None = None, run: Callable[[Callable[[], None]], None] | None = None,
-                 checks: list | None = None):
+                 checks: list | None = None, live_pulse: Callable[[bool], None] | None = None):
         self.connect = connect
         self.clock = clock
         self.confirm_fall = confirm_fall
@@ -63,6 +68,17 @@ class HealthModule:
         self._last_body: float | None = None
         self._last_face: float | None = None
         self._aqi: float | None = None
+        self.live_pulse = live_pulse
+        self.heart = live.Heart()
+        self.recent = live.Recent()
+        self._live_until = 0.0
+        self._live_on = False
+        self._live_sent = 0.0
+        self._last_pose: tuple[float, dict] | None = None
+        self._seated: deque = deque(maxlen=600)
+        self._mood: dict | None = None
+        self._body_event: dict | None = None
+        self._body_state = ("away", clock())
         self._air_checked = 0.0
         self._minute = self._new_minute(clock())
         self._settings = _default_settings()
@@ -149,6 +165,7 @@ class HealthModule:
         with self._lock:
             if kind == "body":
                 self._last_body = now
+                self._live_body(event, now)
                 if event.get("face"):
                     self._last_face = now
                     self._present = True
@@ -159,6 +176,10 @@ class HealthModule:
                     for signal in check.body(event, now):
                         self._signal(check.name, signal, now)
             elif kind == "pose":
+                self._last_pose = (now, event)
+                centre = live._centre(event.get("points") or {}) if event.get("visible") else None
+                if centre is not None and self._last_face is not None and now - self._last_face <= 2.0:
+                    self._seated.append(centre)
                 for check in self._enabled():
                     for signal in check.pose(event, now):
                         self._signal(check.name, signal, now)
@@ -168,10 +189,19 @@ class HealthModule:
             elif kind == "mood":
                 state = (event.get("view") or {}).get("state")
                 if state:
+                    if not self._mood or self._mood.get("state") != state:
+                        self._mood = {**event["view"], "since": now}
+                    else:
+                        self._mood = {**event["view"], "since": self._mood["since"]}
                     for check in self._enabled():
                         check.mood(state, now)
             elif kind == "vitals":
                 self._pulse(event, now)
+            elif kind == "pulse_live":
+                bpm = event.get("bpm")
+                if self.heart.add(now, bpm, float(event.get("quality") or 0.0)):
+                    self.recent.add("heart", now, float(bpm))
+                    self._minute["pulse"].append(float(bpm))
             elif kind in ("stopped",) or (kind == "status" and event.get("camera") in ("off", "paused", "unavailable")):
                 self._absent(now)
 
@@ -193,6 +223,7 @@ class HealthModule:
             if self._present and (self._last_face is None or now - self._last_face > PRESENT_TIMEOUT_S):
                 self._absent(now)
             self._arm(now)
+            self._steer_live(now)
             if self.fall and self.fall["stage"] == "asking" and now >= self.fall["until"]:
                 self.fall = {**self.fall, "stage": "alarm"}
                 self._raise_alarm("fall", "No answer after a possible fall.", now)
@@ -339,7 +370,8 @@ class HealthModule:
 
     def _pulse(self, event: dict, now: float) -> None:
         bpm, quality = event.get("bpm"), float(event.get("quality") or 0.0)
-        if bpm is None or quality < rppg.MIN_QUALITY or not PULSE_RANGE[0] <= float(bpm) <= PULSE_RANGE[1]:
+        # A close reading's quality is the share of its windows that agree: keep it when most of them do.
+        if bpm is None or quality < CLOSE_AGREEMENT or not PULSE_RANGE[0] <= float(bpm) <= PULSE_RANGE[1]:
             self.pulse_note = event.get("detail") or "That reading was too noisy to keep. Sit still in good light and try again."
             return
         self.pulse = {"bpm": round(float(bpm), 1), "quality": round(quality, 2), "at": now}
@@ -351,7 +383,7 @@ class HealthModule:
 
     @staticmethod
     def _new_minute(now: float) -> dict:
-        return {"start": now, "face": 0, "blink": [], "perclos": [], "tension": [], "posture": []}
+        return {"start": now, "face": 0, "blink": [], "perclos": [], "tension": [], "posture": [], "pulse": []}
 
     def _sample(self, body: dict) -> None:
         minute = self._minute
@@ -370,6 +402,8 @@ class HealthModule:
             for metric in ("blink", "perclos", "tension", "posture"):
                 if minute[metric]:
                     store.reading(connection, metric, mean(minute[metric]), at)
+            if len(minute["pulse"]) >= 3:
+                store.reading(connection, "pulse", float(median(minute["pulse"])), at)
 
     def trends(self, days: int = 14) -> list[dict]:
         self._load()
@@ -398,6 +432,106 @@ class HealthModule:
                 "blink_rate": round(mean(blink), 1) if blink else None,
             })
         return out
+
+    # ------------------------------------------------------------ live: right now and recent averages
+
+    def keep_live(self) -> None:
+        """The Health page is open: keep the continuous heart rate running for a little while longer."""
+        self._load()
+        now = self.clock()
+        with self._lock:
+            self._live_until = now + LIVE_KEEP_S
+            self._steer_live(now)
+
+    def _steer_live(self, now: float) -> None:
+        wanted = self.on("vitals") or now < self._live_until
+        if self.live_pulse is None:
+            return
+        if wanted != self._live_on or (wanted and now - self._live_sent >= LIVE_RESEND_S):
+            self._live_on = wanted
+            self._live_sent = now
+            try:
+                self.live_pulse(wanted)
+            except Exception:
+                log.exception("Switching the live heart rate failed")
+
+    def _live_body(self, event: dict, now: float) -> None:
+        self._body_event = event
+        face = bool(event.get("face"))
+        pose = self._last_pose[1] if self._last_pose and now - self._last_pose[0] <= 2.0 else None
+        seated = float(median(self._seated)) if len(self._seated) >= 20 else None
+        state = live.body_state(face, pose, seated)
+        if state != self._body_state[0]:
+            self._body_state = (state, now)
+        self.recent.add("body", now, state)
+        if not face:
+            return
+        if event.get("readable", True):
+            self.recent.add("blink", now, float(event.get("blink_rate") or 0.0))
+            self.recent.add("attention", now, float(event.get("gaze_on") or 0.0))
+            self.recent.add("tension", now, max(float(event.get("brow") or 0.0), float(event.get("press") or 0.0)))
+        if self._mood:
+            self.recent.add("mood", now, self._mood.get("label") or self._mood.get("state"))
+        posture = self.checks.get("posture")
+        if posture is not None and posture.share is not None:
+            self.recent.add("posture", now, posture.share)
+
+    def live_view(self) -> dict:
+        self._load()
+        now = self.clock()
+        with self._lock:
+            body = self._body_event
+            fresh = body is not None and self._last_body is not None and now - self._last_body <= FRESH_S
+            face = bool(fresh and body.get("face"))
+            readable = bool(face and body.get("readable", True))
+            bpm = self.heart.bpm(now)
+            posture = self.checks.get("posture")
+            share = posture.share if posture is not None and posture.baseline is not None else None
+            tilt_word = None
+            if share is not None:
+                tilt_word = "upright" if share >= 0.92 else "slouching" if share < 0.85 else "a little low"
+            return {
+                "fresh": fresh,
+                "heart": {
+                    "bpm": bpm, "quality": self.heart.quality(now), "live": self._live_on, "settling": self._live_on and bpm is None and face,
+                    "history": [[round(at - now, 1), value] for at, value in self.heart.history(now)],
+                },
+                "mood": None if not (self._mood and face) else {
+                    "state": self._mood.get("state"), "label": self._mood.get("label"), "reason": self._mood.get("reason", ""),
+                    "since_s": round(now - self._mood["since"]),
+                },
+                "body": {"state": self._body_state[0] if fresh else "away", "since_s": round(now - self._body_state[1])},
+                "posture": None if share is None or not face else {"upright": round(min(share, 1.2) * 100), "word": tilt_word},
+                "eyes": None if not readable else {
+                    "blink_rate": float(body.get("blink_rate") or 0.0), "closed_s": float(body.get("eyes_closed_s") or 0.0),
+                    "perclos": round(100 * float(body.get("perclos") or 0.0)),
+                },
+                "attention": round(100 * float(body.get("gaze_on") or 0.0)) if readable else None,
+                "tension": live.tension_word(max(float(body.get("brow") or 0.0), float(body.get("press") or 0.0))) if readable else None,
+                "readable": readable,
+            }
+
+    def averages(self, minutes: float = 10.0) -> dict:
+        """Averages over the last few minutes, for JARVIS to answer health questions with."""
+        self._load()
+        now = self.clock()
+        seconds = minutes * 60.0
+        with self._lock:
+            heart = self.recent.mean("heart", now, seconds)
+            blink = self.recent.mean("blink", now, seconds)
+            attention = self.recent.mean("attention", now, seconds)
+            tension = self.recent.mean("tension", now, seconds)
+            posture = self.recent.mean("posture", now, seconds)
+            return {
+                "minutes": int(minutes),
+                "heart_rate": None if heart is None else int(round(heart)),
+                "blink_rate": None if blink is None else round(blink, 1),
+                "attention": None if attention is None else round(100 * attention),
+                "tension": live.tension_word(tension),
+                "posture_upright": None if posture is None else round(min(posture, 1.2) * 100),
+                "moods": self.recent.shares("mood", now, seconds),
+                "body": self.recent.shares("body", now, seconds),
+            }
 
     # ------------------------------------------------------------ views and data
 

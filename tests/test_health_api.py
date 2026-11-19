@@ -96,8 +96,22 @@ class HealthApiTests(unittest.TestCase):
         self.assertEqual(self.client.delete("/wellbeing/data", headers=support.HEADERS).status_code, 200)
         self.assertEqual(self.get("/wellbeing/export").json()["events"], [])
 
+    def test_live_view_keeps_the_heart_rate_running(self):
+        calls = []
+        with patch.object(self.health, "live_pulse", calls.append):
+            self.health._live_on = False
+            answer = self.post("/wellbeing/live")
+        self.assertEqual(answer.status_code, 200, answer.text)
+        body = answer.json()
+        for key in ("live", "averages", "watching"):
+            self.assertIn(key, body)
+        for key in ("heart", "mood", "body", "posture", "eyes", "attention", "tension"):
+            self.assertIn(key, body["live"])
+        self.assertEqual(calls, [True])
+        self.assertIn("live", self.get("/wellbeing").json())
+
     def test_routes_require_the_token(self):
-        for method, path in (("GET", "/wellbeing"), ("POST", "/wellbeing/settings"), ("POST", "/wellbeing/alarm/stop"),
+        for method, path in (("POST", "/wellbeing/live"), ("GET", "/wellbeing"), ("POST", "/wellbeing/settings"), ("POST", "/wellbeing/alarm/stop"),
                              ("GET", "/wellbeing/export"), ("DELETE", "/wellbeing/data"), ("POST", "/wellbeing/pulse")):
             self.assertEqual(self.client.request(method, path).status_code, 401, path)
 
@@ -123,6 +137,20 @@ class HealthToolTests(unittest.IsolatedAsyncioTestCase):
     async def test_health_status_mentions_watching(self):
         result = await self.run_tool("health_status", {})
         self.assertIn("watching", result.lower())
+
+    async def test_health_status_gives_the_latest_and_the_averages(self):
+        health = self.worker.health
+        now = health.clock()
+        for offset in range(0, 20, 2):
+            health.heart.add(now - 20 + offset, 74.0, 0.8)
+            health.recent.add("heart", now - 20 + offset, 74.0)
+        health.recent.add("blink", now - 5, 11.0)
+        health.recent.add("mood", now - 5, "Focused")
+        result = await self.run_tool("health_status", {})
+        self.assertIn("74", result)
+        self.assertIn("last 10 minutes", result.lower())
+        self.assertIn("focused", result.lower())
+        self.assertIn("rough", result.lower())
 
     async def test_keep_me_awake_switches(self):
         self.assertIn("on", (await self.run_tool("keep_me_awake", {"on": True})).lower())

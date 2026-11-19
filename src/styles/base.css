@@ -215,19 +215,81 @@ button.row-title:hover { color: #fff; }
   *, *::before, *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; transition-duration: 0.001s !important; }
 }
 
-/* Health */
-.health-today { font-size: var(--row-title, 16.5px); }
-.health-checks, .health-days, .health-events { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 1.1em; }
-.health-days, .health-events { gap: 0.45em; }
-.health-check-head { display: flex; align-items: baseline; gap: 2ch; }
-.health-check-head .plain-action[aria-pressed='false'] { color: var(--ash); }
-.health-trend { margin: 0.4em 0 0.8em; max-width: 420px; }
+/* Health: one large live number, a row of calm readouts, then the quieter settings below. */
+.health { gap: 14px; }
+.health-head { display: flex; align-items: center; justify-content: space-between; gap: 2ch; flex-wrap: wrap; }
+.health .view-note { margin-top: -6px; }
+.measure {
+  display: inline-flex; align-items: center; gap: 1.1ch; padding: 9px 18px 9px 14px; border-radius: 999px;
+  color: #1a0f04; font-size: 14.5px; font-weight: 500;
+  background: radial-gradient(ellipse at 30% 40%, var(--filament), var(--ember) 75%);
+  box-shadow: 0 0 28px rgba(255, 154, 46, 0.28);
+  transition: box-shadow 160ms ease, transform 160ms ease;
+}
+.measure:hover:not(:disabled) { box-shadow: 0 0 40px rgba(255, 154, 46, 0.45); transform: translateY(-1px); }
+.measure:focus-visible { outline: 2px solid var(--filament); outline-offset: 3px; }
+.measure:disabled { background: radial-gradient(ellipse at 30% 40%, rgba(255, 215, 154, 0.35), rgba(255, 154, 46, 0.2) 75%); color: var(--bone); box-shadow: none; }
+.measure-dot { width: 8px; height: 8px; border-radius: 50%; background: #1a0f04; opacity: 0.75; }
+.measure:disabled .measure-dot { background: var(--filament); animation: heartbeat 1s ease-in-out infinite; }
+
+.heart { position: relative; padding: 10px 0 4px; }
+.heart::before {
+  content: ''; position: absolute; left: 0; top: -20px; width: 420px; max-width: 100%; height: 170px; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side at 32% 50%, rgba(255, 154, 46, 0.12), rgba(255, 154, 46, 0));
+}
+.heart-figure { display: flex; align-items: baseline; gap: 14px; }
+.heart-dot { width: 14px; height: 14px; border-radius: 50%; align-self: center; background: var(--ash); opacity: 0.6; animation: breathe 2.4s ease-in-out infinite; }
+.heart-dot.beating { background: var(--ember); opacity: 1; box-shadow: 0 0 18px var(--ember); animation-name: heartbeat; }
+.heart-number { font-size: clamp(64px, 8.5vw, 112px); font-weight: 200; line-height: 0.95; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: #fff; }
+.heart-number.no-reading { color: rgba(133, 124, 108, 0.55); font-weight: 200; }
+.heart-unit { font-size: 15px; color: var(--ash); letter-spacing: 0.02em; }
+.heart-caption { color: var(--ash); font-size: 13.5px; margin-top: 8px; max-width: 52ch; }
+.heart-spark { display: block; width: min(420px, 100%); height: 44px; margin-top: 12px; }
+.heart-last { color: var(--bone); font-size: 13.5px; }
+@keyframes heartbeat { 0%, 100% { transform: scale(0.82); } 14% { transform: scale(1.18); } 28% { transform: scale(0.92); } 42% { transform: scale(1.06); } 60% { transform: scale(0.85); } }
+@keyframes breathe { 0%, 100% { transform: scale(0.85); opacity: 0.35; } 50% { transform: scale(1); opacity: 0.6; } }
+
+.right-now { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 28px; padding: 18px 0 6px; position: relative; }
+.right-now::before {
+  content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+  background: linear-gradient(90deg, rgba(233, 225, 210, 0.18), rgba(233, 225, 210, 0) 80%);
+}
+.reading { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.reading-value { font-size: 24px; font-weight: 300; color: var(--bone); text-transform: capitalize; font-variant-numeric: tabular-nums; animation: settle 420ms ease both; overflow-wrap: anywhere; }
+.reading.tone-warn .reading-value { color: var(--filament); }
+.reading.empty-reading .reading-value { color: rgba(133, 124, 108, 0.6); }
+.reading-label { color: var(--ash); font-size: 12.5px; display: flex; flex-direction: column; gap: 1px; }
+.reading-note { color: rgba(133, 124, 108, 0.75); }
+@keyframes settle { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+.health-section { display: flex; flex-direction: column; gap: 10px; }
+.health-section h3 { margin-top: 1.4em; }
+.health-today { font-size: 16px; color: var(--bone); }
+.health-checks { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px 32px; }
+.health-checks li { display: flex; flex-direction: column; gap: 4px; }
+.health-checks li.off .check-title, .health-checks li.off .check-about { opacity: 0.55; }
+.health-check-head { display: flex; align-items: center; justify-content: space-between; gap: 2ch; }
+.check-title { font-size: 15.5px; color: var(--bone); }
+.check-about { color: var(--ash); font-size: 12.5px; line-height: 1.45; }
+.check-switch { flex: none; width: 30px; height: 16px; border-radius: 999px; position: relative; background: rgba(133, 124, 108, 0.35); transition: background 160ms ease; }
+.check-switch span { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--bone); transition: transform 160ms ease; }
+.check-switch[aria-checked='true'] { background: rgba(255, 154, 46, 0.75); }
+.check-switch[aria-checked='true'] span { transform: translateX(14px); background: #fff; }
+.check-switch:focus-visible { outline: 2px solid var(--filament); outline-offset: 3px; }
+.health-events { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.45em; }
+.health-trend { margin: 0.2em 0 0.4em; max-width: 420px; }
 .health-trend svg { width: 100%; height: auto; display: block; }
-.health-trend rect { fill: var(--filament); opacity: 0.75; }
-.health-trend line { stroke: var(--ash); stroke-opacity: 0.4; }
+.health-trend rect { fill: var(--filament); opacity: 0.7; }
 .health-trend figcaption { color: var(--ash); font-size: var(--small, 13.5px); margin-top: 0.3em; }
 .inline-select input[type='time'] { color: var(--bone); background: transparent; border: 0; color-scheme: dark; font: inherit; }
 .glance-health { color: var(--ash); font-size: 14px; }
+@media (prefers-reduced-motion: reduce) { .heart-dot, .measure-dot, .reading-value { animation: none !important; } }
+
+/* Health inside Engine: the same content, set tight and plain. */
+.engine .health .heart-number { font-size: 40px; font-weight: 300; }
+.engine .health .heart::before, .engine .health .right-now::before { display: none; }
+.engine .health .reading-value { font-size: 14px; }
+.engine .health .measure { padding: 2px 10px; font-size: 13px; box-shadow: none; }
 
 /* The alarm sits over everything, a band of warm light across the middle of the screen. */
 .alarm-banner {
