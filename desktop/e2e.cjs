@@ -39,6 +39,8 @@ async function shots({ mainWindow, eye }) {
   }
 
   await step('flow-resting', "await E.seed(); E.layout('flow'); E.show(null)", 2500)
+  await step('flow-turn-off-ask', "document.querySelector('.turn-off').click()", 600)
+  await run("document.querySelector('.turn-off-ask button:last-of-type').click()")
   await step('flow-tasks', "E.show('tasks')")
   await step('flow-goals', "E.show('goals')")
   await step('flow-stats', "E.show('stats')", 1800)

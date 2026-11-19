@@ -334,3 +334,11 @@ button.row-title:hover { color: #fff; }
 .row-meta .step-toggle { opacity: 0; transition: opacity 120ms ease; }
 .row:hover > .row-body > .row-meta .step-toggle, .row:focus-within > .row-body > .row-meta .step-toggle { opacity: 1; }
 @media (hover: none) { .row-meta .step-toggle { opacity: 1; } }
+
+/* Turn off: a quiet power glyph that asks once before it acts. */
+.flow-top .turn-off { display: inline-flex; align-items: center; color: var(--ash); padding: 2px; border-radius: 50%; }
+.flow-top .turn-off:hover { color: var(--flare); }
+.flow-top .turn-off:focus-visible { outline: 2px solid var(--filament); outline-offset: 3px; }
+.turn-off-ask { display: inline-flex; gap: 1.4ch; align-items: baseline; color: var(--bone); }
+.turn-off-ask button:first-of-type { color: var(--flare); }
+.turn-off-note { color: var(--ash); }

@@ -18,17 +18,85 @@ let mainWindow = null
 let tray = null
 let eye = null
 let quitting = false
+let shuttingDown = false
 let mediaGrant = { kind: '', until: 0 }
 
-if (!app.requestSingleInstanceLock()) {
+// Windows groups the window, the taskbar pin and the shortcuts by this one identity.
+const APP_ID = 'local.jarvis.desktop'
+const ICON_ICO = path.join(__dirname, 'icon.ico')
+const LAUNCHER = path.join(ROOT, 'scripts', 'start-jarvis.vbs')
+if (process.platform === 'win32') app.setAppUserModelId(APP_ID)
+
+/** Start menu and desktop shortcuts that start JARVIS hidden, with its icon. Pin either to the taskbar. */
+function installShortcuts() {
+  const options = {
+    target: path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wscript.exe'),
+    args: '"' + LAUNCHER + '"',
+    cwd: ROOT,
+    icon: ICON_ICO,
+    iconIndex: 0,
+    appUserModelId: APP_ID,
+    description: 'Start JARVIS',
+  }
+  const places = [
+    path.join(app.getPath('appData'), 'Microsoft', 'Windows', 'Start Menu', 'Programs', 'JARVIS.lnk'),
+    path.join(app.getPath('desktop'), 'JARVIS.lnk'),
+  ]
+  return places.map((place) => ({ place, ok: shell.writeShortcutLink(place, 'create', options) }))
+}
+
+if (process.argv.includes('--install-shortcuts')) {
+  app.whenReady().then(() => {
+    for (const { place, ok } of installShortcuts()) console.log((ok ? 'created ' : 'FAILED ') + place)
+    app.exit(0)
+  })
+} else if (process.argv.includes('--quit') && !app.requestSingleInstanceLock()) {
+  // Another JARVIS is running: the second-instance handler there turns it off.
+  app.exit(0)
+} else if (process.argv.includes('--quit')) {
+  app.exit(0) // nothing was running
+} else if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
-  app.on('second-instance', () => {
+  app.on('second-instance', (event, argv) => {
+    if (argv.includes('--quit')) {
+      void shutDown()
+      return
+    }
     if (mainWindow) {
       mainWindow.show()
       mainWindow.focus()
     }
   })
+}
+
+/** Turn JARVIS off completely: stop the camera and music cleanly, end the worker and everything it started, then exit. */
+async function shutDown() {
+  if (shuttingDown) return
+  shuttingDown = true
+  quitting = true
+  try { tray?.destroy() } catch { /* already gone */ }
+  try { mainWindow?.hide() } catch { /* already gone */ }
+  if (backend && backendPort) {
+    try {
+      await fetch('http://127.0.0.1:' + backendPort + '/system/shutdown', {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Jarvis-Token': token }, body: '{}',
+        signal: AbortSignal.timeout(10000),
+      })
+    } catch { /* the worker may already be gone */ }
+  }
+  stopBackendTree()
+  app.exit(0)
+}
+
+function stopBackendTree() {
+  if (!backend || backend.exitCode !== null) return
+  try {
+    // The worker started the camera process: end the whole tree, not just the worker.
+    require('node:child_process').execFileSync('taskkill', ['/PID', String(backend.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+  } catch {
+    backend.kill()
+  }
 }
 
 function freePort() {
@@ -88,6 +156,7 @@ function createWindow() {
     minHeight: 650,
     backgroundColor: '#101719',
     title: 'JARVIS',
+    icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -99,6 +168,10 @@ function createWindow() {
       backgroundThrottling: false,
     },
   })
+  if (process.platform === 'win32') {
+    // Pinning the open window to the taskbar relaunches JARVIS the proper way, with its own icon.
+    mainWindow.setAppDetails({ appId: APP_ID, appIconPath: ICON_ICO, appIconIndex: 0, relaunchCommand: 'wscript.exe "' + LAUNCHER + '"', relaunchDisplayName: 'JARVIS' })
+  }
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   mainWindow.webContents.on('will-navigate', (event, url) => {
     if (devMode) {
@@ -119,8 +192,8 @@ function createWindow() {
         } catch (error) {
           console.log('E2E_RESULT ' + JSON.stringify({ error: String(error) }))
         }
-        quitting = true
-        app.quit()
+        // End the way the owner's Turn off button does: through the page, the bridge and the clean shutdown.
+        mainWindow.webContents.executeJavaScript('window.jarvis.quit()').catch(() => void shutDown())
       }
     } catch (error) {
       dialog.showErrorBox('JARVIS UI connection failed', String(error))
@@ -155,7 +228,7 @@ function createTray() {
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open JARVIS', click: openMain },
     { type: 'separator' },
-    { label: 'Quit', click: () => { quitting = true; app.quit() } },
+    { label: 'Turn off JARVIS', click: () => void shutDown() },
   ]))
   tray.on('double-click', openMain)
 }
@@ -273,7 +346,7 @@ app.whenReady().then(async () => {
     await waitForBackend()
     createWindow()
     createTray()
-    eye = createEye({ root: ROOT, devMode, distUrl, openMain, quit: () => { quitting = true; app.quit() } })
+    eye = createEye({ root: ROOT, devMode, distUrl, openMain, quit: () => void shutDown() })
     // Pause or resume watching from anywhere, even when JARVIS is hidden.
     // Stop the alarm from anywhere.
     globalShortcut.register('CommandOrControl+Alt+S', () => {
@@ -297,9 +370,16 @@ app.whenReady().then(async () => {
 
 app.on('will-quit', () => globalShortcut.unregisterAll())
 
-app.on('before-quit', () => {
-  quitting = true
-  if (backend && !backend.killed) backend.kill()
+app.on('before-quit', (event) => {
+  // Every way out goes through the clean shutdown, so the camera is always released properly.
+  if (shuttingDown) return
+  event.preventDefault()
+  void shutDown()
+})
+
+ipcMain.handle('jarvis:quit', (event) => {
+  trustedSender(event)
+  void shutDown()
 })
 
 app.on('window-all-closed', () => {

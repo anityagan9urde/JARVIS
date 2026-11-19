@@ -34,6 +34,12 @@ To add local model chat, install Ollama separately and run:
 
 The task and goal commands work without Ollama.
 
+## Starting and turning off
+
+- **Start.** Use the JARVIS shortcut in the Start menu or on the desktop. Right-click either one and choose Pin to taskbar for a taskbar icon. `node desktop/launch.cjs --install-shortcuts` recreates the shortcuts.
+- **Turn off.** Use the power button at the top right, type `:off`, choose Turn off JARVIS in the tray, or run `scripts\stop-jarvis.ps1`. JARVIS stops the camera and music cleanly, hands the camera back to its automatic settings, and ends every process it started. Nothing runs until you start it again.
+- **Closing the window** only hides it to the tray.
+
 ## Checks
 
     npm run build

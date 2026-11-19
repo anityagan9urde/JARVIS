@@ -1,5 +1,6 @@
 import CommandLine from '../CommandLine'
 import { Markdown } from '../FormattedText'
+import { TurnOff } from '../TurnOff'
 import type { Parsed, View } from '../commands'
 import { VIEWS } from '../commands'
 import type { Mode } from '../conversation'
@@ -85,6 +86,7 @@ export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
           )}
           <button aria-pressed={voice === 'on'} onClick={() => voiceOn.set(voice === 'on' ? 'off' : 'on')}>{voice === 'on' ? 'Voice on' : 'Voice off'}</button>
           <button title="Switch to the engine layout (F2)" onClick={() => layout.set('engine')}>Engine</button>
+          <TurnOff />
           <time>{jarvis.clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</time>
         </div>
       </header>

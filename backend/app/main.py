@@ -415,6 +415,16 @@ app = FastAPI(
 )
 
 
+@app.post("/system/shutdown")
+async def system_shutdown():
+    """Stop the camera and music cleanly before the desktop app ends this process.
+
+    Stopping the camera process hands the camera's exposure back to automatic if a pulse reading had locked it.
+    """
+    await asyncio.to_thread(stop_senses)
+    return {"ok": True}
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "model": OLLAMA_MODEL}

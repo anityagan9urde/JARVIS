@@ -23,6 +23,7 @@ export default function App() {
       case 'approve': void conversation.answer(true); break
       case 'deny': void conversation.answer(false); break
       case 'new': conversation.reset(); break
+      case 'off': void window.jarvis?.quit?.(); break
       case 'mode': setMode(command.argument as Mode); break
       case 'voice': voiceOn.set(command.argument as 'on' | 'off'); break
     }

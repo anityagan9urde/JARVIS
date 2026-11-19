@@ -10,6 +10,7 @@ declare global {
       /** Tell the desktop shell what JARVIS is doing, so the corner eye can show it. */
       presence?: (value: { mood: string; level: number; attention: boolean; look: { x: number; y: number } | null }) => void
       alarm?: (on: boolean) => void
+      quit?: () => Promise<void>
       /** Open a public web page in the system browser. */
       openExternal?: (url: string) => Promise<boolean>
       e2e?: boolean

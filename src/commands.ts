@@ -11,6 +11,7 @@ const ARGUMENTS: Record<string, readonly string[] | null> = {
   approve: null,
   deny: null,
   new: null,
+  off: null,
   mode: ['ask', 'plan', 'careful'],
   voice: ['on', 'off'],
 }
