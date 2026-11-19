@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 from .. import egress, vault
+from .player import Player
 
 log = logging.getLogger(__name__)
 
@@ -39,7 +40,7 @@ def _default_token_present() -> bool:
 
 class MusicHost:
     def __init__(self, connect, folder: Path, old_folder: Path | None, service_factory: Callable | None = None,
-                 token_present: Callable[[], bool] | None = None, run_thread: bool = True):
+                 token_present: Callable[[], bool] | None = None, run_thread: bool = True, player: Player | None = None):
         self.connect = connect
         self.folder = Path(folder)
         self.old_folder = Path(old_folder) if old_folder else None
@@ -54,6 +55,7 @@ class MusicHost:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._login: dict = {"state": "idle", "detail": ""}
+        self.player = player or Player(self.folder)
 
     # ---------------------------------------------------------------- data
 
@@ -133,8 +135,9 @@ class MusicHost:
                 except Exception:
                     log.exception("Closing the song library failed")
             self._engine = self._library = None
-            for host in SPOTIFY_HOSTS:
-                egress.ALLOWED_HOSTS.discard(host)
+            if not self.player.used:   # the plain player still needs Spotify after mood music stops
+                for host in SPOTIFY_HOSTS:
+                    egress.ALLOWED_HOSTS.discard(host)
 
     def _run(self) -> None:
         while not self._stop.wait(TICK_S):
@@ -222,11 +225,17 @@ class MusicHost:
 
     def devices(self) -> list[dict]:
         with self._lock:
-            return [{"id": d.id, "name": d.name, "type": d.type, "active": d.is_active} for d in self._need().available_devices()]
+            engine = self._engine
+            if engine is not None:
+                return [{"id": d.id, "name": d.name, "type": d.type, "active": d.is_active} for d in engine.available_devices()]
+        return self.player.devices()
 
     def set_device(self, device_id: str) -> None:
         with self._lock:
-            self._need().set_device(device_id)
+            if self._engine is not None:
+                self._engine.set_device(device_id)
+                return
+        self.player.transfer(device_id)
 
     def login(self) -> None:
         """Open Spotify's login in the browser. Runs in the background; status() reports progress."""
@@ -248,6 +257,7 @@ class MusicHost:
             try:
                 login_interactive(client_id)
                 self._login = {"state": "done", "detail": "Logged in to Spotify."}
+                self.player.reset()
                 with self._lock:
                     if self._engine is not None:
                         self._engine.set_service(self.service_factory(client_id))
@@ -256,6 +266,42 @@ class MusicHost:
 
         self._login = {"state": "waiting", "detail": "Finish logging in to Spotify in your browser."}
         threading.Thread(target=run, name="spotify-login", daemon=True).start()
+
+    # ---------------------------------------------------------------- the plain player
+
+    def choosing(self) -> bool:
+        """Whether mood music is running and choosing the songs."""
+        with self._lock:
+            return self._engine is not None and bool(getattr(self._engine, "_enabled", True))
+
+    def play(self, uri: str) -> None:
+        """Play what the owner chose. Mood music, if on, stops choosing so it does not talk over them."""
+        self.player.play(uri)
+        with self._lock:
+            if self._engine is not None:
+                self._engine.set_enabled(False)
+
+    def player_control(self, action: str, value: int | None = None) -> None:
+        """While mood music chooses, skipping and pausing go through it, so it keeps track; otherwise straight to Spotify."""
+        if action in ("next", "previous", "toggle") and self.choosing():
+            self.control({"next": "skip"}.get(action, action))
+            return
+        self.player.control(action, value)
+
+    def player_status(self) -> dict:
+        from .player import PlayerError
+
+        status = self.status()
+        reply = {"logged_in": status["logged_in"], "login": status["login"], "now": None, "problem": "",
+                 "mood": {"enabled": status["enabled"], "running": status["running"], "choosing": self.choosing(),
+                          "pick": status["now"], "mode": status["mode"], "message": status["message"], "kind": status["kind"]}}
+        if not status["logged_in"]:
+            return reply
+        try:
+            reply["now"] = self.player.now()
+        except PlayerError as exc:
+            reply["problem"] = str(exc)
+        return reply
 
     # ---------------------------------------------------------------- status
 

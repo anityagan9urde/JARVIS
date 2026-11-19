@@ -272,19 +272,61 @@ def registry(worker) -> Registry:
         return [{"when": note["at"], "view": note["view"], "note": note["text"]} for note in notes[-10:]]
 
     async def music_status(ctx):
-        status = await asyncio.to_thread(worker.music.status)
-        if not status["running"]:
-            return "Mood music is off."
-        now = status["now"]
-        playing = f"Playing {now['title']} by {now['artist']} ({now['group']}): {now['reason']}." if now else "Nothing chosen yet."
-        return f"{playing} Mode {status['mode']}. {status['message']}".strip()
+        status = await asyncio.to_thread(worker.music.player_status)
+        if not status["logged_in"]:
+            return "Not logged in to Spotify. The owner can log in on the Music view."
+        now, mood = status["now"], status["mood"]
+        if now and now["title"]:
+            playing = f"{'Playing' if now['playing'] else 'Paused on'} {now['title']} by {now['artist']}" + (f" on {now['device']}." if now["device"] else ".")
+        else:
+            playing = status["problem"] or "Nothing is playing."
+        if mood["choosing"] and mood["pick"]:
+            playing += f" Mood music chose it ({mood['pick']['group']}): {mood['pick']['reason']}."
+        elif mood["running"]:
+            playing += " Mood music is on but not choosing: the owner picked this."
+        else:
+            playing += " Mood music is off."
+        return playing
 
-    async def control_music(ctx, action):
+    async def control_music(ctx, action, volume=None):
+        from ..music.player import PlayerError
+
+        action = {"skip": "next", "resume": "play"}.get(action, action)
         try:
-            await asyncio.to_thread(worker.music.control, action)
-        except ValueError as exc:
+            await asyncio.to_thread(worker.music.player_control, action, volume)
+        except (PlayerError, ValueError) as exc:
             return str(exc)
-        return f"Done: {action}."
+        return f"Done: {action}" + (f" to {volume}." if action == "volume" else ".")
+
+    async def play_music(ctx, query, kind="any"):
+        from ..music.player import PlayerError
+
+        try:
+            found = await asyncio.to_thread(worker.music.player.search, query)
+            order = {"song": ["tracks"], "playlist": ["playlists"], "album": ["albums"], "artist": ["artists"]}.get(
+                kind, ["tracks", "playlists", "albums", "artists"])
+            choice = next((found[key][0] for key in order if found[key]), None)
+            if choice is None:
+                return f"Spotify found nothing for {query!r}."
+            await asyncio.to_thread(worker.music.play, choice["uri"])
+        except PlayerError as exc:
+            return str(exc)
+        return f"Playing {choice['title']} ({choice['detail']})."
+
+    async def mood_music(ctx, on):
+        def switch():
+            with worker.db_session() as connection:
+                worker.music.set_enabled(connection, on)
+            if on:
+                worker.music.start()
+                worker.music.control("auto_on")
+            else:
+                worker.music.stop()
+        try:
+            await asyncio.to_thread(switch)
+        except Exception as exc:
+            return f"Could not switch mood music: {exc}"
+        return "Mood music is on: I choose songs for how you look." if on else "Mood music is off. Spotify keeps playing what is on."
 
     async def health_status(ctx):
         view = await asyncio.to_thread(worker.health.snapshot)
@@ -413,10 +455,18 @@ def registry(worker) -> Registry:
         Tool("camera_status", "Say what the room camera is doing: watching or not, which view, saved views, personality.", _schema(), "read", camera_status),
         Tool("room_notes", "Read the short notes the room camera made while looking around, such as the weather outside the window.",
              _schema(), "read", room_notes),
-        Tool("music_status", "Say what mood music is playing and why.", _schema(), "read", music_status),
-        Tool("control_music", "Control mood music: play, pause, skip to the next song, or go back.", _schema({
-            "action": {"type": "string", "enum": ["play", "pause", "skip", "previous"]},
+        Tool("music_status", "Say what is playing on Spotify, and whether mood music chose it.", _schema(), "read", music_status),
+        Tool("control_music", "Control Spotify: play, pause, skip to the next song, go back, shuffle, or set the volume (0 to 100).", _schema({
+            "action": {"type": "string", "enum": ["play", "pause", "skip", "previous", "shuffle_on", "shuffle_off", "volume"]},
+            "volume": {"type": "integer", "minimum": 0, "maximum": 100},
         }, ["action"]), "act", control_music),
+        Tool("play_music", "Play something on Spotify the owner asks for: a song, an artist, an album or a playlist, by name.", _schema({
+            "query": {"type": "string"},
+            "kind": {"type": "string", "enum": ["any", "song", "artist", "album", "playlist"]},
+        }, ["query"]), "act", play_music),
+        Tool("mood_music", "Switch mood music on or off. When on, songs are chosen for how the owner looks.", _schema({
+            "on": {"type": "boolean"},
+        }, ["on"]), "act", mood_music),
         Tool("health_status", "Summarise the owner's health checks today: sitting time, posture, eyes, reminders, alarms.", _schema(), "read", health_status),
         Tool("keep_me_awake", "Switch the sleep alarm on or off. When on, an alarm sounds if the owner's eyes stay closed at the desk.", _schema({
             "on": {"type": "boolean"},

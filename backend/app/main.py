@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from . import benchmark, egress, ledger, llm, metrics, security, vault
@@ -1187,12 +1187,12 @@ def music_vibe(body: MusicVibe):
 
 @app.get("/music/devices")
 async def music_devices():
-    return await asyncio.to_thread(_music_call, music.devices)
+    return await asyncio.to_thread(_player_call, _music_call, music.devices)
 
 
 @app.post("/music/device")
 async def music_device(body: MusicDevice):
-    await asyncio.to_thread(_music_call, music.set_device, body.id)
+    await asyncio.to_thread(_player_call, _music_call, music.set_device, body.id)
     return music.status()
 
 
@@ -1200,6 +1200,58 @@ async def music_device(body: MusicDevice):
 def music_login():
     music.login()
     return music.status()
+
+
+class PlayerChoice(BaseModel):
+    uri: str = Field(min_length=10, max_length=200)
+
+
+class PlayerControl(BaseModel):
+    action: Literal["play", "pause", "toggle", "next", "previous", "shuffle_on", "shuffle_off", "volume"]
+    value: int | None = Field(default=None, ge=0, le=100)
+
+
+def _player_call(function, *args):
+    from .music.player import PlayerError
+
+    try:
+        return function(*args)
+    except PlayerError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except egress.EgressBlocked as exc:
+        raise HTTPException(502, str(exc)) from exc
+
+
+@app.get("/music/player")
+async def player_status():
+    return await asyncio.to_thread(music.player_status)
+
+
+@app.get("/music/search")
+async def player_search(q: str = Query(min_length=1, max_length=100)):
+    found = await asyncio.to_thread(_player_call, music.player.search, q)
+    # Art for the first few of each kind only: each image is one more trip to Spotify.
+    for key in found:
+        found[key] = await asyncio.to_thread(music.player.with_art, found[key][:6])
+    return found
+
+
+@app.get("/music/playlists")
+async def player_playlists():
+    lists = await asyncio.to_thread(_player_call, music.player.playlists)
+    return await asyncio.to_thread(music.player.with_art, lists[:24])
+
+
+@app.post("/music/play")
+async def player_play(body: PlayerChoice):
+    await asyncio.to_thread(_player_call, music.play, body.uri)
+    return await asyncio.to_thread(music.player_status)
+
+
+@app.post("/music/player")
+async def player_control(body: PlayerControl):
+    await asyncio.to_thread(_player_call, music.player_control, body.action, body.value)
+    return await asyncio.to_thread(music.player_status)
 
 
 # ---------------------------------------------------------------- health
