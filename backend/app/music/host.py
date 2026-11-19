@@ -55,7 +55,8 @@ class MusicHost:
         self._thread: threading.Thread | None = None
         self._stop = threading.Event()
         self._login: dict = {"state": "idle", "detail": ""}
-        self.player = player or Player(self.folder)
+        # The player may be the first to need the Spotify app's settings, before mood music or watching has started.
+        self.player = player or Player(self.folder, client_id=self._client_id)
 
     # ---------------------------------------------------------------- data
 
@@ -71,6 +72,12 @@ class MusicHost:
                 shutil.copyfile(source, self.folder / name)
                 copied.append(name)
         return copied
+
+    def _client_id(self) -> str | None:
+        from moodmusic.config import load_settings
+
+        self.migrate()
+        return load_settings(self.folder / "settings.json").spotify_client_id or None
 
     def data_paths(self) -> dict:
         return {

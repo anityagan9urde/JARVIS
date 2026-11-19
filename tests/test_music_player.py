@@ -173,7 +173,7 @@ class WithMoodMusicTests(unittest.TestCase):
     """The plain player and mood music share Spotify: choosing a song makes mood music step aside."""
 
     def setUp(self):
-        root = support.temp_path(f"music-player-{uuid.uuid4().hex}")
+        root = self.root = support.temp_path(f"music-player-{uuid.uuid4().hex}")
         make_old_app(root / "old")
         root.mkdir(parents=True, exist_ok=True)
 
@@ -238,6 +238,10 @@ class WithMoodMusicTests(unittest.TestCase):
         self.assertEqual(self.music.devices(), [{"id": "pc", "name": "This PC", "type": "", "active": True}])
         self.music.set_device("pc")
         self.assertEqual(self.sp.calls[-1], ("transfer_playback", "pc"))
+
+    def test_the_player_finds_the_spotify_app_before_anything_else_has_started(self):
+        fresh = music.MusicHost(self.connect, self.root / "fresh", self.root / "old", token_present=lambda: True, run_thread=False)
+        self.assertEqual(fresh.player.client_id(), "client-123")
 
     def test_not_logged_in_means_no_spotify_calls(self):
         self.music.token_present = lambda: False
