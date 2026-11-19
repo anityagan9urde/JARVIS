@@ -1,4 +1,5 @@
 import CommandLine from '../CommandLine'
+import { Markdown } from '../FormattedText'
 import type { Parsed, View } from '../commands'
 import { VIEWS } from '../commands'
 import type { Mode } from '../conversation'
@@ -36,7 +37,7 @@ function Talk() {
   return (
     <div className="talk" aria-live="polite">
       {entries.slice(0, -1).map((entry) => (
-        <div key={entry.id} className="talk-past"><p className="talk-asked">{entry.asked}</p><p className="talk-reply">{entry.error || entry.reply}</p></div>
+        <div key={entry.id} className="talk-past"><p className="talk-asked">{entry.asked}</p><Markdown className="talk-reply" text={entry.error || entry.reply} /></div>
       ))}
       <p className="talk-asked">{latest.asked}</p>
       {steps.length > 0 && (
@@ -46,14 +47,18 @@ function Talk() {
           ))}
         </ul>
       )}
-      {latest.pending && <p className="talk-reply live">{state.liveText || (state.phase === 'tool' && state.tool ? 'Using ' + state.tool.replace(/_/g, ' ') : '')}<span className="caret" aria-hidden="true" /></p>}
+      {latest.pending && (
+        <Markdown className="talk-reply live" text={state.liveText || (state.phase === 'tool' && state.tool ? 'Using ' + state.tool.replace(/_/g, ' ') : '')}>
+          <span className="caret" aria-hidden="true" />
+        </Markdown>
+      )}
       {latest.approval && (
         <div className="talk-approval">
           <p>I'd like to {latest.approval.tool.replace(/_/g, ' ')}{describeArguments(latest.approval.arguments) ? ' (' + describeArguments(latest.approval.arguments) + ')' : ''}. {latest.approval.reason}</p>
           <p><button onClick={() => void conversation.answer(true)}>Approve</button><button className="quiet" onClick={() => void conversation.answer(false)}>Deny</button></p>
         </div>
       )}
-      {!latest.pending && !latest.approval && latest.reply && <p className="talk-reply">{latest.reply}</p>}
+      {!latest.pending && !latest.approval && latest.reply && <Markdown className="talk-reply" text={latest.reply} />}
       {latest.error && <p className="problem" role="alert">{latest.error}</p>}
     </div>
   )

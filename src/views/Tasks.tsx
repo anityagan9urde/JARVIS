@@ -3,6 +3,7 @@ import { useState, type FormEvent } from 'react'
 import { api } from '../api'
 import { dateLabel, datetimeInput, greeting, missionKind, priorityLabel } from '../format'
 import type { Goal, Task } from '../types'
+import { nextStep, stepProgress, taskTree } from '../taskTree'
 import { useHealth, type Jarvis } from '../useJarvis'
 
 function AddLine({ label, placeholder, onAdd }: { label: string; placeholder: string; onAdd: (title: string) => Promise<boolean> }) {
@@ -55,11 +56,13 @@ function TaskEditor({ task, goals, jarvis, close }: { task: Task; goals: Goal[];
 
 export function TaskRows({ tasks, jarvis, editable = true }: { tasks: Task[]; jarvis: Jarvis; editable?: boolean }) {
   const [editing, setEditing] = useState<string | null>(null)
+  const [adding, setAdding] = useState<string | null>(null)
   return (
     <ul className="rows">
-      {tasks.map((task) => {
+      {taskTree(tasks, jarvis.data.tasks).map(({ task, steps }) => {
         const goal = jarvis.data.goals.find((item) => item.id === task.goal_id)?.title
         const done = task.status === 'done'
+        const progress = stepProgress(steps)
         return (
           <li key={task.id} className={done ? 'row done' : 'row'}>
             <button className="tick" aria-label={(done ? 'Reopen ' : 'Complete ') + task.title} aria-pressed={done}
@@ -73,8 +76,36 @@ export function TaskRows({ tasks, jarvis, editable = true }: { tasks: Task[]; ja
                       {task.priority !== 2 && <span className={'priority-' + task.priority}>{priorityLabel(task.priority)} priority</span>}
                       {task.due_at && <span>due {dateLabel(task.due_at)}</span>}
                       {goal && <span>{goal}</span>}
+                      {progress && <span>{progress}</span>}
+                      {editable && !done && !task.parent_id && (
+                        <button className={adding === task.id ? '' : 'step-toggle'} onClick={() => setAdding(adding === task.id ? null : task.id)}>{adding === task.id ? 'close' : 'add a step'}</button>
+                      )}
                     </p>
                   </>}
+              {(steps.length > 0 || adding === task.id) && (
+                <ul className="rows steps" aria-label={'Steps of ' + task.title}>
+                  {steps.map((step) => {
+                    const stepDone = step.status === 'done'
+                    return (
+                      <li key={step.id} className={stepDone ? 'row done' : 'row'}>
+                        <button className="tick" aria-label={(stepDone ? 'Reopen ' : 'Complete ') + step.title} aria-pressed={stepDone}
+                          onClick={() => void jarvis.action(() => api.patchTask(step.id, { status: stepDone ? 'open' : 'done' }))} />
+                        <div className="row-body">
+                          {editing === step.id && editable
+                            ? <TaskEditor task={step} goals={jarvis.data.goals} jarvis={jarvis} close={() => setEditing(null)} />
+                            : <button className="row-title" disabled={!editable} onClick={() => setEditing(step.id)}>{step.title}</button>}
+                        </div>
+                      </li>
+                    )
+                  })}
+                  {adding === task.id && (
+                    <li className="row step-add">
+                      <AddLine label={'step-' + task.id} placeholder={'Add a step to ' + task.title}
+                        onAdd={(title) => jarvis.action(() => api.createTask({ title, parent_id: task.id }))} />
+                    </li>
+                  )}
+                </ul>
+              )}
             </div>
           </li>
         )
@@ -104,7 +135,10 @@ function duration(minutes: number): string {
 
 /** The short version of today, shown beside the resting orb. */
 export function TodayGlance({ jarvis }: { jarvis: Jarvis }) {
-  const [focus, ...rest] = jarvis.openTasks
+  const [focusNode, ...restNodes] = taskTree(jarvis.openTasks, jarvis.data.tasks)
+  const focus = focusNode?.task
+  const rest = restNodes.map((node) => node.task)
+  const step = focusNode ? nextStep(focusNode.steps) : undefined
   const next = jarvis.upcoming[0]
   return (
     <div className="glance">
@@ -120,6 +154,7 @@ export function TodayGlance({ jarvis }: { jarvis: Jarvis }) {
         <>
           <p className="glance-lead">First up</p>
           <p className="glance-focus">{focus.title}</p>
+          {step && <p className="glance-step">Next step: {step.title}</p>}
           {rest.length > 0 && <ul className="glance-rest">{rest.slice(0, 4).map((task) => <li key={task.id}>{task.title}</li>)}</ul>}
           {rest.length > 4 && <p className="glance-more">and {rest.length - 4} more</p>}
         </>
@@ -148,13 +183,14 @@ export function Today({ jarvis }: { jarvis: Jarvis }) {
 
 export function Tasks({ jarvis }: { jarvis: Jarvis }) {
   const done = jarvis.data.tasks.filter((task) => task.status === 'done')
+  const open = jarvis.openTasks.filter((task) => !task.parent_id)
   return (
     <div className="view">
       <h2>Tasks</h2>
-      <p className="view-note">{jarvis.openTasks.length} open, {done.length} done</p>
+      <p className="view-note">{open.length} open, {done.filter((task) => !task.parent_id).length} done</p>
       <AddLine label="task" placeholder="Add a task" onAdd={(title) => jarvis.action(() => api.createTask({ title }))} />
       {jarvis.openTasks.length ? <TaskRows tasks={jarvis.openTasks} jarvis={jarvis} /> : <p className="empty">No open tasks. Add one above, or ask me to.</p>}
-      {done.length > 0 && <><h3>Done</h3><TaskRows tasks={done.slice(0, 20)} jarvis={jarvis} /></>}
+      {done.some((task) => !task.parent_id) && <><h3>Done</h3><TaskRows tasks={done.filter((task) => !task.parent_id).slice(0, 20)} jarvis={jarvis} /></>}
     </div>
   )
 }

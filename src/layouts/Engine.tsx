@@ -1,6 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 
 import CommandLine from '../CommandLine'
+import { Markdown } from '../FormattedText'
 import type { Parsed, View } from '../commands'
 import type { Mode } from '../conversation'
 import { clockLabel, describeArguments, gigabytes } from '../format'
@@ -65,11 +66,11 @@ function Stream() {
             {steps.map((step, index) => (
               <p key={index} className={step.ok ? 'call' : 'call failed'}><span className="who">call</span>{step.tool}({describeArguments(step.arguments)}) {step.ok ? 'ok' : '-> ' + step.summary}{step.seconds ? '  ' + step.seconds.toFixed(2) + 's' : ''}</p>
             ))}
-            {entry.pending && <p><span className="who">jarvis</span>{state.liveText}<span className="caret" aria-hidden="true" /></p>}
+            {entry.pending && <div className="said"><span className="who">jarvis</span><Markdown text={state.liveText}><span className="caret" aria-hidden="true" /></Markdown></div>}
             {entry.approval && (
               <p className="approval"><span className="who">wait</span>{entry.approval.tool}({describeArguments(entry.approval.arguments)}) needs approval. <button onClick={() => void conversation.answer(true)}>:approve</button> <button onClick={() => void conversation.answer(false)}>:deny</button></p>
             )}
-            {!entry.pending && entry.reply && <p><span className="who">jarvis</span>{entry.reply}</p>}
+            {!entry.pending && entry.reply && <div className="said"><span className="who">jarvis</span><Markdown text={entry.reply} /></div>}
             {entry.error && <p className="failed"><span className="who">error</span>{entry.error}</p>}
           </div>
         )

@@ -11,6 +11,7 @@ export type Goal = {
 export type Task = {
   id: string
   goal_id: string | null
+  parent_id: string | null
   title: string
   notes: string
   status: 'open' | 'done'
