@@ -339,6 +339,17 @@ def registry(worker) -> Registry:
         if view["alarm"]:
             lines.append("The alarm is sounding: " + view["alarm"]["text"])
         lines.append("Keep me awake is " + ("on." if view["armed"] else "off."))
+        cameras = view.get("cameras") or {}
+        if cameras.get("desk_covered"):
+            lines.append("The desk camera is covered, so fall checks at the desk are waiting.")
+        if cameras.get("room_covered"):
+            lines.append("The room camera is covered.")
+        if view["fall"]:
+            lines.append(f"A possible fall is open ({view['fall']['stage']}): " + " ".join(view["fall"].get("trail") or [view["fall"]["detail"]]))
+        recent = await asyncio.to_thread(worker.health.recent_events, 24.0)
+        steps = [event for event in recent if event.get("check") == "fall"][-6:]
+        if steps:
+            lines.append("Fall checks today, oldest first: " + " ".join(event.get("text", "") for event in steps))
         now_view = await asyncio.to_thread(worker.health.live_view)
         right_now = []
         if now_view["heart"]["bpm"]:

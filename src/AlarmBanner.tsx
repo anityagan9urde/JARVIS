@@ -15,7 +15,10 @@ export function AlarmBanner() {
     return (
       <div className="alarm-banner asking" role="alertdialog" aria-live="assertive" aria-label="Are you all right?">
         <p className="alarm-title">Are you all right?</p>
-        <p className="alarm-detail">I think you may have fallen. If I hear nothing, the alarm sounds.</p>
+        <p className="alarm-detail">{health.fall?.seen ? 'I saw someone on the floor.' : 'I think you may have fallen.'} If I hear nothing, the alarm sounds.</p>
+        {health.fall?.trail && health.fall.trail.length > 0 && (
+          <ul className="alarm-trail" aria-label="What I checked">{health.fall.trail.map((step) => <li key={step}>{step}</li>)}</ul>
+        )}
         <p className="alarm-actions"><button onClick={() => refresh(api.fallOk())}>I'm all right</button></p>
       </div>
     )

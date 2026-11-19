@@ -40,6 +40,7 @@ class World:
         self.frames = 0
         self.pose_broken = False
         self.dark = False
+        self.covered = False
         self.camera_broken = False
         rng = random.Random(4)
         self.owner = [rng.gauss(0, 1) for _ in range(128)]
@@ -123,7 +124,7 @@ class World:
         return child.Parts(
             camera=camera, tracker=lambda path: Tracker(), emotion=lambda path: Emotion(), identity=lambda paths: Identity(),
             stage=Stage, quality=lambda frame, obs: __import__("moodmusic.vision.types", fromlist=["QualityReport"]).QualityReport(not world.dark, None if not world.dark else "Too dark"),
-            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose,
+            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose, blind=lambda frame: world.covered,
         )
 
 
@@ -194,6 +195,16 @@ class PerceptionTests(unittest.TestCase):
         self.assertAlmostEqual(state["look"]["x"], 28 / 64, places=3)
         self.assertTrue(state["quality"]["ok"])
         self.assertIn("mood", self.events)
+
+    def test_a_covered_lens_is_reported_once_it_holds(self):
+        self.start()
+        self.assertTrue(wait_for(lambda: self.perception.snapshot()["camera"] == "ok"))
+        self.assertFalse(self.perception.snapshot()["blind"])
+        self.world.covered = True
+        self.assertTrue(wait_for(lambda: self.perception.snapshot()["blind"], 4.0))
+        self.world.covered = False
+        self.assertTrue(wait_for(lambda: not self.perception.snapshot()["blind"], 4.0))
+        self.assertEqual([p["blind"] for p in self.payloads if set(p) == {"kind", "blind"}], [True, False])
 
     def test_pause_releases_the_camera_and_resume_reopens_it(self):
         self.start()

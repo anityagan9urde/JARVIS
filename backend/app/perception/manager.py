@@ -99,7 +99,7 @@ class Perception:
             "running": False, "paused": False, "camera": "off", "face": False, "faces": 0, "owner": None,
             "someone_else": False, "look": None, "quality": None, "mood": None, "calibration": None,
             "enrolled": False, "enrolling": False, "greeting": None, "crashes": 0, "last_crash": None, "pid": None,
-            "home": "unknown", "measuring": False, "live_pulse": False,
+            "home": "unknown", "measuring": False, "live_pulse": False, "blind": False,
         }
 
     # ---------------------------------------------------------------- settings
@@ -313,6 +313,8 @@ class Perception:
             self._update_presence(True, event["owner"])
         elif kind == "look":
             state["look"] = {"x": event["x"], "y": event["y"]}
+        elif kind == "sight":
+            state["blind"] = bool(event.get("blind"))
         elif kind == "quality":
             state["quality"] = {"ok": event["ok"], "issue": event["issue"], "dim": bool(event.get("dim"))}
         elif kind == "mood":
