@@ -45,6 +45,9 @@ class FakeCamera(BaseHTTPRequestHandler):
         if action == "RelativeMove":
             dx = float(re.search(r'PanTilt x="([-0-9.]+)"', body).group(1))
             dy = float(re.search(r'y="([-0-9.]+)"', body).group(1))
+            # Like the real C200: a move smaller than its step on any moving axis, or no move at all, is refused.
+            if (dx == 0 and dy == 0) or (0 < abs(dx) < 0.012) or (0 < abs(dy) < 0.012):
+                return self.reply(400, "<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:InvalidArgVal</s:Value></s:Subcode></s:Code><s:Reason><s:Text></s:Text></s:Reason></s:Fault>")
             FakeCamera.position = [FakeCamera.position[0] + dx, FakeCamera.position[1] + dy]
         return self.reply(200, f"<tptz:{action}Response/>")
 
@@ -108,6 +111,28 @@ class OnvifTests(unittest.TestCase):
         self.assertAlmostEqual(FakeCamera.position[0], 0.3, places=3)
         self.assertAlmostEqual(FakeCamera.position[1], 0.1, places=3)
 
+    def test_moves_smaller_than_the_step_are_not_sent(self):
+        self.camera.relative(0.004, 0.0)
+        self.camera.relative(0.0, 0.0)
+        self.assertNotIn("RelativeMove", [action for action, _ in FakeCamera.calls])
+
+    def test_a_tiny_axis_is_dropped_from_a_real_move(self):
+        self.camera.relative(0.3, 0.003)
+        self.assertAlmostEqual(FakeCamera.position[0], 0.3, places=3)
+        self.assertEqual(FakeCamera.position[1], 0.0)
+
+    def test_already_there_means_no_move(self):
+        FakeCamera.position = [0.2, 0.1]
+        self.camera.go_to((0.205, 0.1))
+        self.assertNotIn("RelativeMove", [action for action, _ in FakeCamera.calls])
+
+    def test_a_rejected_argument_is_not_called_a_password_problem(self):
+        with self.assertRaises(onvif.CameraError) as caught:
+            self.camera.call(f'<RelativeMove xmlns="{onvif.PTZ}"><ProfileToken>{PROFILE}</ProfileToken><Translation>'
+                             f'<PanTilt x="0.005" y="0" xmlns="{onvif.SCHEMA}"/></Translation></RelativeMove>')
+        self.assertNotIn("password", str(caught.exception).lower())
+        self.assertIn("invalid", str(caught.exception).lower())
+
     def test_no_position_support_is_reported(self):
         FakeCamera.status_supported = False
         self.assertIsNone(self.camera.position())
@@ -140,7 +165,8 @@ class SafetyTests(unittest.TestCase):
 
 class DiscoveryTests(unittest.TestCase):
     def test_a_tapo_certificate_marks_a_camera(self):
-        found = tapo.find_cameras(["192.168.1.2", "192.168.1.13"], probe=lambda ip: "CN=TPRI-DEVICE,O=TPRI" if ip.endswith(".13") else None)
+        found = tapo.find_cameras(["192.168.1.2", "192.168.1.13"], probe=lambda ip: "CN=TPRI-DEVICE,O=TPRI" if ip.endswith(".13") else None,
+                                   ports=lambda ip: set())  # never the real network in a test
         self.assertEqual(found, [{"host": "192.168.1.13", "ready": False}])
 
     def test_open_video_and_control_ports_mean_ready(self):

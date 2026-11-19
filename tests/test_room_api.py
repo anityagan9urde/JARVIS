@@ -159,7 +159,32 @@ class RoomToolTests(unittest.IsolatedAsyncioTestCase):
         text, _ = await self.run_tool("look", {"camera": "room"})
         self.assertIn("room camera", text.lower())
 
+    async def test_steering_by_words(self):
+        self.worker.room.save({"host": "192.168.1.13", "username": "jarvis", "password": "Calm2026river"})
+        text, _ = await self.run_tool("move_camera", {"direction": "left", "amount": "a little"})
+        head = self.worker.room.camera()
+        self.assertEqual(len(head.moves), 1)
+        self.assertLess(head.moves[0][0], 0)  # left is a negative pan
+        self.assertIn("left", text.lower())
+
+    async def test_saving_a_view_and_reading_the_camera_state(self):
+        self.worker.room.save({"host": "192.168.1.13", "username": "jarvis", "password": "Calm2026river"})
+        self.worker.room.camera().at = [0.2, 0.1]
+        text, _ = await self.run_tool("save_camera_view", {"name": "door"})
+        self.assertIn("door", text)
+        state, _ = await self.run_tool("camera_status", {})
+        self.assertIn("door", state)
+        self.assertNotIn("Calm2026river", state)
+
+    async def test_watching_the_room_needs_the_camera_set_up(self):
+        text, _ = await self.run_tool("watch_room", {"on": True})
+        self.assertIn("not set up", text.lower())
+
     def test_tool_tiers(self):
+        self.assertEqual(self.registry.get("move_camera").tier, "act")
+        self.assertEqual(self.registry.get("save_camera_view").tier, "act")
+        self.assertEqual(self.registry.get("watch_room").tier, "act")
+        self.assertEqual(self.registry.get("camera_status").tier, "read")
         self.assertEqual(self.registry.get("express").tier, "act")
         self.assertEqual(self.registry.get("turn_camera").tier, "act")
         self.assertEqual(self.registry.get("room_notes").tier, "read")

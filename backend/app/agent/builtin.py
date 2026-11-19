@@ -223,6 +223,48 @@ def registry(worker) -> Registry:
             return str(exc)
         return f"The room camera now faces the {view} view."
 
+    STEER = {"left": (-0.4, 0.0), "right": (0.4, 0.0), "up": (0.0, 0.25), "down": (0.0, -0.25)}
+    AMOUNT = {"a little": 0.25, "some": 0.5, "a lot": 0.9}
+
+    async def move_camera(ctx, direction, amount="some"):
+        pan, tilt = STEER[direction]
+        try:
+            await asyncio.to_thread(worker.room.move, pan, tilt, AMOUNT.get(amount, 0.5))
+        except worker.RoomError as exc:
+            return str(exc)
+        return f"Turned the room camera {direction}, {amount}."
+
+    async def save_camera_view(ctx, name):
+        try:
+            await asyncio.to_thread(worker.room.save_view, name)
+        except worker.RoomError as exc:
+            return str(exc)
+        return f"Saved where the room camera points now as the {name.strip().lower()} view."
+
+    async def watch_room(ctx, on):
+        if on and not worker.room.configured():
+            return "The room camera is not set up yet. The owner can add it in the Room view."
+        with worker.db_session() as connection:
+            worker.room_perception.set_enabled(connection, bool(on))
+        await asyncio.to_thread(worker.room.start if on else worker.room.stop)
+        return "Watching the room." if on else "Stopped watching the room."
+
+    async def camera_status(ctx):
+        status = await asyncio.to_thread(worker.room.status)
+        if not status["configured"]:
+            return "The room camera is not set up yet."
+        watching = status["watching"]
+        parts = [
+            "Watching the room." if watching["running"] and not watching["paused"] else "Not watching the room.",
+            "Facing the " + status["looking_at"] + " view." if status["looking_at"] not in ("", "elsewhere") else "Not at a saved view.",
+            "Saved views: " + (", ".join(status["views"]) or "none") + ".",
+            "Personality " + ("on" if status["personality"] else "off") + (", quiet hours now." if status["quiet_now"] else "."),
+            f"{status['moves_left']} moves left this minute.",
+        ]
+        if watching["running"]:
+            parts.append("Someone is in view." if watching["face"] else "Nobody's face is in view.")
+        return " ".join(parts)
+
     async def room_notes(ctx):
         notes = await asyncio.to_thread(worker.room.notes)
         if not notes:
@@ -360,6 +402,15 @@ def registry(worker) -> Registry:
         Tool("turn_camera", "Turn the room camera to a saved view, such as desk or window.", _schema({
             "view": {"type": "string", "description": "A saved view name."},
         }, ["view"]), "act", turn_camera),
+        Tool("move_camera", "Turn the room camera left, right, up or down.", _schema({
+            "direction": {"type": "string", "enum": ["left", "right", "up", "down"]},
+            "amount": {"type": "string", "enum": ["a little", "some", "a lot"], "description": "Default some."},
+        }, ["direction"]), "act", move_camera),
+        Tool("save_camera_view", "Remember where the room camera points now under a short name, such as door or window.", _schema({
+            "name": {"type": "string"},
+        }, ["name"]), "act", save_camera_view),
+        Tool("watch_room", "Start or stop watching the room through the room camera.", _schema({"on": {"type": "boolean"}}, ["on"]), "act", watch_room),
+        Tool("camera_status", "Say what the room camera is doing: watching or not, which view, saved views, personality.", _schema(), "read", camera_status),
         Tool("room_notes", "Read the short notes the room camera made while looking around, such as the weather outside the window.",
              _schema(), "read", room_notes),
         Tool("music_status", "Say what mood music is playing and why.", _schema(), "read", music_status),

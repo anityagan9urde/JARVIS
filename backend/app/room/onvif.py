@@ -20,6 +20,9 @@ from .. import egress
 PTZ = "http://www.onvif.org/ver20/ptz/wsdl"
 MEDIA = "http://www.onvif.org/ver10/media/wsdl"
 SCHEMA = "http://www.onvif.org/ver10/schema"
+# Measured on the owner's C200: a relative move under this on any axis, or no move at all, is refused
+# with InvalidArgVal. 0.010 was refused and 0.012 accepted.
+MIN_STEP = 0.012
 
 
 class CameraError(Exception):
@@ -67,10 +70,13 @@ class Camera:
             raise CameraError(f"The camera at {self.host} did not answer on port {self.port}. Is the Camera Account set up?") from exc
         text = response.text
         if response.status_code >= 400:
-            reason = " ".join(re.findall(r"<[^>]*Text[^>]*>([^<]+)<", text)) or f"HTTP {response.status_code}"
-            if "authori" in reason.lower() or "not authorized" in reason.lower() or response.status_code in (400, 401):
+            reason = " ".join(re.findall(r"<[^>]*Text[^>]*>([^<]+)<", text))
+            codes = " ".join(re.findall(r"<[^>]*Value[^>]*>([^<]+)<", text))
+            if response.status_code == 401 or "authori" in (reason + codes).lower():
                 raise CameraError("The camera refused the Camera Account name or password.")
-            raise CameraError("The camera said: " + reason)
+            if "InvalidArgVal" in codes:
+                raise CameraError("The camera rejected the request as an invalid argument.")
+            raise CameraError("The camera said: " + (reason or codes or f"HTTP {response.status_code}"))
         try:
             return ElementTree.fromstring(text)
         except ElementTree.ParseError as exc:
@@ -99,6 +105,11 @@ class Camera:
         self.call(f'<Stop xmlns="{PTZ}"><ProfileToken>{self.profile()}</ProfileToken><PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>')
 
     def relative(self, pan: float, tilt: float) -> None:
+        """Move by an amount. Axes smaller than the camera's step are dropped; nothing is sent if nothing is left."""
+        pan = 0.0 if abs(pan) < MIN_STEP else pan
+        tilt = 0.0 if abs(tilt) < MIN_STEP else tilt
+        if not pan and not tilt:
+            return
         self.call(f'<RelativeMove xmlns="{PTZ}"><ProfileToken>{self.profile()}</ProfileToken><Translation>'
                   f'<PanTilt x="{_clamp(pan)}" y="{_clamp(tilt)}" xmlns="{SCHEMA}"/></Translation></RelativeMove>')
 

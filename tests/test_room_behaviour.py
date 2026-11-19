@@ -132,3 +132,52 @@ class WillTests(unittest.TestCase):
         first = [t for t, action in self.run_for(self.make(seed=1), 3600) if action == ("go", "window")]
         second = [t for t, action in self.run_for(self.make(seed=2), 3600) if action == ("go", "window")]
         self.assertNotEqual(first, second)
+
+
+class DriftingHead:
+    """Like the real C200: nods do not come back exactly, but it reports where it points and can move back."""
+
+    def __init__(self):
+        self.at = [0.0, 0.0]
+        self.moves = []
+        self.corrections = 0
+
+    def move(self, pan, tilt, seconds):
+        self.moves.append((pan, tilt, seconds))
+        self.at[0] += pan * seconds
+        self.at[1] += tilt * seconds * (1.4 if tilt > 0 else 1.0)   # up travels further than down
+
+    def position(self):
+        return tuple(self.at)
+
+    def go_to(self, target):
+        self.corrections += 1
+        self.at = list(target)
+
+
+class ReturnTests(unittest.TestCase):
+    def test_a_gesture_ends_exactly_where_it_began(self):
+        head, clock = DriftingHead(), Clock()
+        player = gestures.Player(head, clock=clock, sleep=clock.sleep)
+        player.play("yes")
+        self.assertEqual(head.position(), (0.0, 0.0))
+        self.assertEqual(head.corrections, 1)
+
+    def test_drift_smaller_than_the_cameras_step_is_left_alone(self):
+        head, clock = DriftingHead(), Clock()
+        head.at = [0.0, 0.0]
+        player = gestures.Player(head, clock=clock, sleep=clock.sleep)
+        original = head.move
+        head.move = lambda pan, tilt, seconds: original(pan, tilt * 0.0, seconds) or head.at.__setitem__(0, head.at[0] + 0.002 * (1 if pan else 0))  # 0.006 over three moves: under the step
+        player.play("no")
+        self.assertEqual(head.corrections, 0)
+
+    def test_no_correction_when_nothing_drifted(self):
+        camera, clock = Recorder(), Clock()   # no position support at all
+        self.assertTrue(gestures.Player(camera, clock=clock, sleep=clock.sleep).play("no"))
+
+    def test_tilt_gestures_are_smaller_than_pan_gestures(self):
+        # The C200 tilts about four times further than it pans for the same command.
+        for feeling, steps in gestures.LIBRARY.items():
+            tilt_travel = sum(abs(step[1]) * step[2] for step in steps)
+            self.assertLessEqual(tilt_travel, 0.3, feeling)
