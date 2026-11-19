@@ -14,6 +14,8 @@ TARGET_MEAN = 125.0     # what the curve aims for
 BLOCKED_MEAN = 10.0     # darker than this and flat: the lens is covered
 BLOCKED_STD = 10.0
 GRAINY_MEAN = 25.0     # darker than this, the grain is smoothed first
+BLIND_MEAN = 45.0       # a covered lens is darker than this...
+BLIND_EDGES = 30.0      # ...and even its sharpest edges are soft
 DARK_FACE_MEAN = 9.0    # a face darker than this in the camera's own picture is noise, even brightened
 
 
@@ -29,6 +31,25 @@ def luma(frame) -> float:
     if frame.ndim == 3:
         return float(np.dot(frame[..., :3].reshape(-1, 3).mean(axis=0), (0.114, 0.587, 0.299)))
     return float(frame.mean())
+
+
+def blind(frame) -> bool:
+    """Whether the camera sees nothing at all: a covered lens, or a camera facing a wall in the dark.
+
+    Measured on the owner's webcam: in a real room the sharpest 1% of edges scored 34 or more even near
+    darkness (average brightness 8), while a lens cover scored 26 or less. A cover leaking a hard line of
+    light is not caught here; the investigation that follows a possible fall is the backstop for that.
+    """
+    import cv2
+    import numpy as np
+
+    if frame is None or getattr(frame, "ndim", 0) < 2:
+        return False
+    gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) if frame.ndim == 3 else frame
+    small = cv2.resize(gray, (160, 120), interpolation=cv2.INTER_AREA).astype(np.float32)
+    if float(small.mean()) >= BLIND_MEAN:
+        return False
+    return float(np.percentile(np.abs(cv2.Laplacian(small, cv2.CV_32F, ksize=3)), 99)) < BLIND_EDGES
 
 
 def _curve(mean: float):

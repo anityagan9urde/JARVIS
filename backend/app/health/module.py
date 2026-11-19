@@ -80,6 +80,8 @@ class HealthModule:
         self._body_event: dict | None = None
         self._body_state = ("away", clock())
         self.room_fall = fall_check.Check()   # the same fall check, on the room camera's view
+        self._desk_blind = False
+        self._room_blind = False
         self._room_face = False
         self._air_checked = 0.0
         self._minute = self._new_minute(clock())
@@ -188,6 +190,13 @@ class HealthModule:
                 posture = self.checks.get("posture")
                 if posture is not None and posture.share is not None and event.get("visible"):
                     self._minute["posture"].append(posture.share)
+            elif kind == "sight":
+                self._desk_blind = bool(event.get("blind"))
+                for check in self.checks.values():
+                    check.sight(self._desk_blind, now)
+                with self.connect() as connection:
+                    store.event(connection, "fall", "observation",
+                                "The desk camera was covered." if self._desk_blind else "The desk camera can see again.", now)
             elif kind == "mood":
                 state = (event.get("view") or {}).get("state")
                 if state:
@@ -214,10 +223,13 @@ class HealthModule:
         with self._lock:
             if kind == "presence":
                 self._room_face = bool(event.get("face"))
+            elif kind == "sight":
+                self._room_blind = bool(event.get("blind"))
+                self.room_fall.sight(self._room_blind, now)
             elif kind == "pose" and self.on("fall"):
                 self.room_fall.body({"face": self._room_face}, now)
                 for signal in self.room_fall.pose(event, now):
-                    self._signal("fall", signal, now)
+                    self._signal("fall", signal, now, source="room")
 
     def on_air(self, aqi: float | None) -> None:
         self._load()
@@ -258,7 +270,7 @@ class HealthModule:
 
     # ------------------------------------------------------------ signals
 
-    def _signal(self, name: str, signal: Signal, now: float) -> None:
+    def _signal(self, name: str, signal: Signal, now: float, source: str = "desk") -> None:
         self._load()
         check = self.checks[name]
         if signal.kind == "nudge":
@@ -281,7 +293,7 @@ class HealthModule:
                 self._end_alarm(now, signal.text)
         elif signal.kind == "fall":
             if self.fall is None:
-                self.fall = {"id": uuid.uuid4().hex, "stage": "confirming", "since": now, "detail": signal.text}
+                self.fall = {"id": uuid.uuid4().hex, "stage": "confirming", "since": now, "detail": signal.text, "source": source, "trail": []}
                 with self.connect() as connection:
                     store.event(connection, "fall", "alert", "Possible fall: " + signal.text, now)
                 self.run(self._confirm)
@@ -322,24 +334,30 @@ class HealthModule:
     # ------------------------------------------------------------ the fall stages
 
     def _confirm(self) -> None:
-        verdict = None
+        """Look into a possible fall (see investigate.py) and act on what was found."""
+        verdict, trail = None, []
         if self.confirm_fall is not None:
             try:
-                verdict = self.confirm_fall()
+                found = self.confirm_fall(self.fall.get("source", "desk") if self.fall else "desk")
             except Exception:
                 log.exception("Checking a possible fall failed")
-                verdict = None
+                found = None
+            verdict, trail = (found.verdict, list(found.trail)) if hasattr(found, "verdict") else (found, [])
         now = self.clock()
         with self._lock:
             if self.fall is None or self.fall["stage"] != "confirming":
                 return
+            with self.connect() as connection:
+                for step in trail:
+                    store.event(connection, "fall", "observation", step, now)
             if verdict is False:
                 self.fall = None
-                with self.connect() as connection:
-                    store.event(connection, "fall", "observation", "A second look found no fall.", now)
+                if not trail:
+                    with self.connect() as connection:
+                        store.event(connection, "fall", "observation", "A second look found no fall.", now)
                 return
             self.fall = {**self.fall, "stage": "asking", "until": now + FALL_ASK_S, "question": "Are you all right?",
-                         "ask_id": uuid.uuid4().hex}
+                         "ask_id": uuid.uuid4().hex, "trail": trail, "seen": verdict is True}
 
     def reply(self, text: str) -> bool:
         """The owner said or typed something while the fall question is open. True if it answers it."""
@@ -560,6 +578,7 @@ class HealthModule:
                 "schedule": self._settings.get("schedule"),
                 "alarm": dict(self.alarm) if self.alarm else None,
                 "fall": dict(self.fall) if self.fall else None,
+                "cameras": {"desk_covered": self._desk_blind, "room_covered": self._room_blind},
                 "nudges": [dict(nudge) for nudge in self._nudges],
                 "pulse": dict(self.pulse) if self.pulse else None,
                 "pulse_note": self.pulse_note,
