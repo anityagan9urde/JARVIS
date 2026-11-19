@@ -29,9 +29,9 @@
 - **The room process runs at 4 fps on stream 2 (640x360).**
 - **`express` plays a gesture on the camera and returns a client action that sets the orb and eye mood.**
 
-### Task 1: Connection: settings, discovery, ONVIF client, RTSP source
-### Task 2: Room perception and the fall check on the room view
-### Task 3: Gestures and the express, turn_camera and look tools
-### Task 4: Free will engine and window notes
-### Task 5: Room view in the interface
-### Task 6: Live spike once the Camera Account exists
+### Task 1: Connection: settings, discovery, ONVIF client, RTSP source (done)
+### Task 2: Room perception and the fall check on the room view (done)
+### Task 3: Gestures and the express, turn_camera and look tools (done)
+### Task 4: Free will engine and window notes (done)
+### Task 5: Room view in the interface (done)
+### Task 6: Live spike once the Camera Account exists (waiting for the owner)

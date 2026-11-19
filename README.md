@@ -105,6 +105,16 @@ The Health view holds every check about your body. It needs watching to be on. E
 
 In a dark room JARVIS can still tell you are at the desk, but it cannot read your eyes, so the eye checks and the wake-up alarm wait for better light.
 
+## Room camera
+
+The Room view connects the Tapo C200 as JARVIS's second eye and its head. Video and movement stay on your home network: the stream is RTSP and the head is driven over ONVIF with a digest login. The Tapo cloud is never involved.
+
+- **Setting it up.** Make a Camera Account in the Tapo app, under the camera's Advanced Settings, using only letters and numbers. Then use Find my camera in the Room view, enter the account, and connect. The password is sealed in the vault and never shown.
+- **What it sees.** A second camera process watches the room for presence, pose and motion. The fall alert covers the whole room, and `look` can use the room camera.
+- **Body language.** Seven small gestures: greet, nod, shake, curious, think, excited and droop. Each one returns the head to where it started, at least three seconds apart and at most a dozen moves a minute. JARVIS uses them through the `express` tool, and the orb and the corner eye show the same feeling.
+- **Personality.** When nothing is asked of it, the head glances out of the window, scans the room, or turns toward movement. Glances are short. Quiet hours, 23:00 to 08:00 by default, stop all idle movement, and one switch turns it off. A health alert always brings it back to the desk.
+- **Privacy.** Block the camera's internet access at your router, or give it a guest network.
+
 ## Air, weather and area cameras
 
 The Air view gives one honest air-quality number for home, on both the Indian and the US scale, with every source shown beside it.

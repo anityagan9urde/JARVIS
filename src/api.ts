@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, RoomStatus, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -81,6 +81,18 @@ export const api = {
   measurePulse: () => request<HealthView>('POST', '/wellbeing/pulse', {}),
   exportHealth: () => request<Record<string, unknown>>('GET', '/wellbeing/export'),
   wipeHealth: () => request('DELETE', '/wellbeing/data'),
+  room: () => request<RoomStatus>('GET', '/room'),
+  roomSettings: (body: { host?: string; username?: string; password?: string; personality?: boolean; quiet?: { start: string; end: string } }) =>
+    request<RoomStatus>('POST', '/room/settings', body),
+  roomSearch: () => request<{ cameras: { host: string; ready: boolean }[] }>('POST', '/room/search', {}),
+  roomTest: () => request<{ ok: boolean; detail: string }>('POST', '/room/test', {}),
+  roomWatch: (on: boolean) => request<RoomStatus>('POST', '/room/watch', { on }),
+  roomMove: (pan: number, tilt: number, seconds: number) => request('POST', '/room/move', { pan, tilt, seconds }),
+  roomGesture: (feeling: string) => request('POST', '/room/gesture', { feeling }),
+  roomSaveView: (name: string) => request<RoomStatus>('POST', '/room/views/' + encodeURIComponent(name), {}),
+  roomGoView: (name: string) => request<RoomStatus>('POST', '/room/views/' + encodeURIComponent(name) + '/go', {}),
+  roomDeleteView: (name: string) => request<RoomStatus>('DELETE', '/room/views/' + encodeURIComponent(name)),
+  roomFrame: () => request<{ image: string }>('GET', '/room/frame'),
   transcribe: (audio_base64: string) => request<{ text: string }>('POST', '/transcribe', { audio_base64 }),
   vision: (question: string, image_data_url: string) => request<{ reply: string }>('POST', '/vision', { question, image_data_url }),
 }

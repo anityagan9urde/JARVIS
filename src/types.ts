@@ -248,3 +248,21 @@ export type HealthLiveReply = {
   averages: HealthAverages
   watching: { running: boolean; paused: boolean; measuring: boolean }
 }
+
+export type RoomStatus = {
+  configured: boolean
+  host: string | null
+  username: string
+  has_password: boolean
+  password_warning: string | null
+  quality: 'low' | 'high'
+  personality: boolean
+  quiet: { start: string; end: string } | null
+  quiet_now: boolean
+  views: string[]
+  looking_at: string
+  last_action: string
+  moves_left: number
+  watching: { running: boolean; paused: boolean; camera: string; face: boolean }
+  notes: { at: string; view: string; text: string }[]
+}

@@ -8,6 +8,7 @@ import { Weather } from './Weather'
 import { Feeds } from './Feeds'
 import { Health } from './Health'
 import { Music } from './Music'
+import { Room } from './Room'
 import { Watching } from './Watching'
 
 /** The words the owner sees for each view. */
@@ -19,6 +20,7 @@ export const VIEW_NAMES: Record<View, string> = {
   weather: 'Air',
   feeds: 'Cameras',
   watching: 'Watching',
+  room: 'Room',
   music: 'Music',
   health: 'Health',
   activity: 'Activity',
@@ -35,6 +37,7 @@ export function ViewContent({ view, jarvis }: { view: View; jarvis: Jarvis }) {
     case 'weather': return <Weather jarvis={jarvis} />
     case 'feeds': return <Feeds />
     case 'watching': return <Watching />
+    case 'room': return <Room />
     case 'music': return <Music />
     case 'health': return <Health />
     case 'activity': return <Activity jarvis={jarvis} />
