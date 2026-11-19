@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, RoomStatus, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, RoomStatus, MetricPoint, MusicStatus, PerceptionState, PlayerEntry, PlayerSearch, PlayerStatus, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -69,6 +69,11 @@ export const api = {
   musicDevices: () => request<{ id: string; name: string; type: string; active: boolean }[]>('GET', '/music/devices'),
   musicDevice: (id: string) => request<MusicStatus>('POST', '/music/device', { id }),
   musicLogin: () => request<MusicStatus>('POST', '/music/login', {}),
+  player: () => request<PlayerStatus>('GET', '/music/player'),
+  playerSearch: (q: string) => request<PlayerSearch>('GET', '/music/search?q=' + encodeURIComponent(q)),
+  playerPlaylists: () => request<PlayerEntry[]>('GET', '/music/playlists'),
+  playerPlay: (uri: string) => request<PlayerStatus>('POST', '/music/play', { uri }),
+  playerControl: (action: string, value?: number) => request<PlayerStatus>('POST', '/music/player', value === undefined ? { action } : { action, value }),
   wellbeing: () => request<HealthView>('GET', '/wellbeing'),
   wellbeingLive: () => request<HealthLiveReply>('POST', '/wellbeing/live', {}),
   wellbeingSettings: (body: { checks?: Record<string, boolean>; keep_awake?: boolean; schedule?: { start: string; end: string } | null }) =>

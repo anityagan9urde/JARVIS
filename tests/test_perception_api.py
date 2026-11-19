@@ -78,6 +78,11 @@ class PerceptionToolTests(unittest.IsolatedAsyncioTestCase):
 
         self.registry = builtin.registry(self.worker)
         self.loop = loop
+        from app import egress
+
+        hosts = set(egress.ALLOWED_HOSTS)
+        self.addCleanup(lambda: (egress.ALLOWED_HOSTS.clear(), egress.ALLOWED_HOSTS.update(hosts)))
+        self.worker.music.player.reset()
 
     async def run_tool(self, name, arguments, answer="ok"):
         model = Script(reply("", (name, arguments)), reply(answer))
@@ -104,7 +109,8 @@ class PerceptionToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_music_tools_when_off(self):
         self.assertIn("off", (await self.run_tool("music_status", {})).lower())
-        self.assertIn("off", (await self.run_tool("control_music", {"action": "pause"})).lower())
+        # With no Spotify app set up, the player says so plainly instead of pretending it worked.
+        self.assertIn("spotify app", (await self.run_tool("control_music", {"action": "pause"})).lower())
 
     def test_new_views_and_tools(self):
         views = self.registry.get("show").parameters["properties"]["view"]["enum"]
@@ -113,6 +119,8 @@ class PerceptionToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.registry.get("look").tier, "read")
         self.assertEqual(self.registry.get("music_status").tier, "read")
         self.assertEqual(self.registry.get("control_music").tier, "act")
+        self.assertEqual(self.registry.get("play_music").tier, "act")
+        self.assertEqual(self.registry.get("mood_music").tier, "act")
 
 
 if __name__ == "__main__":

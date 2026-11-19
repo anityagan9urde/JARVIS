@@ -50,6 +50,7 @@ class Parts:
     encode: Callable[[Any], bytes]
     pose: Callable[[str | None], Any] | None = None
     stream: Callable[[str], Any] | None = None   # a network camera, by its rtsp:// address
+    brighten: Callable[[Any], tuple] | None = None   # lifts a dim picture for the face models; see light.py
 
 
 # ---------------------------------------------------------------- the real parts
@@ -483,6 +484,8 @@ def real_parts() -> Parts:
     from moodmusic.vision.face import FaceTracker
     from moodmusic.vision.quality import assess_quality
 
+    from . import light
+
     def emotion(path):
         _ensure_emotion_model(path)
         return _quiet_emotion(HSEmotionModel())
@@ -494,6 +497,7 @@ def real_parts() -> Parts:
     return Parts(
         camera=CameraSource, tracker=lambda path: FaceTracker(path), emotion=emotion,
         identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker, stream=StreamSource,
+        brighten=light.brighten,
     )
 
 
@@ -654,7 +658,9 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 elif not wanted and locked is not None:
                     lock_camera(camera, False)
                     locked = None
-                observation = tracker.process(frame, int(t * 1000))
+                # The face models see a brightened picture in a dim room; the pulse keeps the camera's own colours.
+                seen, lit = parts.brighten(frame) if parts.brighten is not None else (frame, None)
+                observation = tracker.process(seen, int(t * 1000))
                 face = observation.face_count > 0
 
                 if pulse is not None:
@@ -679,7 +685,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
 
                 if identity is not None and (face or enrolling):
                     if enrolling is not None:
-                        sample = identity.embed(frame) if face else None
+                        sample = identity.embed(seen) if face else None
                         if sample:
                             enrolling["samples"].append(sample)
                         if t >= enrolling["until"]:
@@ -692,7 +698,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                                 emit({"kind": "enrolled", "ok": False, "detail": str(exc)})
                             enrolling = None
                     elif owner and t >= next_identity:
-                        sample = identity.embed(frame)
+                        sample = identity.embed(seen)
                         if sample:
                             matched, score = identity_logic.match(sample, owner)
                             emit({"kind": "identity", "owner": matched, "score": score})
@@ -712,16 +718,22 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                             emit({"kind": "motion", "level": moved[0], "x": moved[1]})
                     if pose is not None and t >= next_pose:
                         next_pose = t + POSE_EVERY_S
-                        emit({"kind": "pose", **pose.process(frame, int(t * 1000))})
+                        emit({"kind": "pose", **pose.process(seen, int(t * 1000))})
                     errors = 0
                     remaining = 1.0 / fps - (clock() - t)
                     if remaining > 0:
                         sleep(remaining)
                     continue
-                quality = parts.quality(frame, observation)
-                if quality != last["quality"]:
-                    last["quality"] = quality
-                    emit({"kind": "quality", "ok": quality.ok, "issue": quality.issue})
+                if lit is not None:
+                    from .light import judge
+
+                    quality = judge(parts.quality, frame, seen, observation, lit)
+                else:
+                    quality = parts.quality(frame, observation)
+                dim = bool(lit is not None and lit.dim)
+                if (quality, dim) != last["quality"]:
+                    last["quality"] = (quality, dim)
+                    emit({"kind": "quality", "ok": quality.ok, "issue": quality.issue, "dim": dim})
                 if live is not None:
                     # The pulse needs only a face and its skin. The picture-quality gate is for the mood model.
                     reading = _live_step(live, frame, observation, t)
@@ -730,7 +742,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 if not quality.ok or observation.bbox is None:
                     mood = stage.feed(FaceObservation(0), None, t)
                 else:
-                    raw = emotion.predict(crop_face(frame, observation.bbox))
+                    raw = emotion.predict(crop_face(seen, observation.bbox))
                     if getattr(stage, "calibrating", False):
                         emit({"kind": "calibration", "progress": stage.calibrate(raw, t)})
                     mood = stage.feed(observation, raw, t)
@@ -743,7 +755,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     emit({"kind": "body", **body(t), "face": face, "readable": bool(quality.ok)})
                 if pose is not None and t >= next_pose:
                     next_pose = t + POSE_EVERY_S
-                    emit({"kind": "pose", **pose.process(frame, int(t * 1000))})
+                    emit({"kind": "pose", **pose.process(seen, int(t * 1000))})
                 errors = 0
             except Exception:
                 errors += 1

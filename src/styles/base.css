@@ -368,3 +368,44 @@ button.row-title:hover { color: #fff; }
 .room-view { display: inline-flex; gap: 0.8ch; align-items: baseline; }
 .plain-action.quiet { color: var(--ash); font-size: 12px; }
 .plain-action:disabled { opacity: 0.4; cursor: default; }
+
+/* Music: a plain Spotify player, with mood music as a glowing switch on top. */
+.mood-switch {
+  display: inline-flex; align-items: center; gap: 1.1ch; padding: 8px 16px 8px 13px; border-radius: 999px; font-size: 14px;
+  color: var(--bone); background: radial-gradient(ellipse at 30% 40%, rgba(255, 215, 154, 0.16), rgba(255, 154, 46, 0.06) 75%);
+  transition: box-shadow 160ms ease, background 160ms ease;
+}
+.mood-switch.on { color: #1a0f04; font-weight: 500; background: radial-gradient(ellipse at 30% 40%, var(--filament), var(--ember) 75%); box-shadow: 0 0 28px rgba(255, 154, 46, 0.28); }
+.mood-switch:focus-visible { outline: 2px solid var(--filament); outline-offset: 3px; }
+.mood-switch-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ash); }
+.mood-switch.on .mood-switch-dot { background: #1a0f04; opacity: 0.75; animation: heartbeat 1.6s ease-in-out infinite; }
+.music-now { position: relative; display: flex; gap: 22px; align-items: flex-start; flex-wrap: wrap; padding-top: 6px; }
+.music-now::before {
+  content: ''; position: absolute; left: -20px; top: -30px; width: 460px; max-width: 100%; height: 220px; z-index: -1; pointer-events: none;
+  background: radial-gradient(closest-side at 30% 50%, rgba(255, 154, 46, 0.1), rgba(255, 154, 46, 0));
+}
+.music-art { width: 132px; height: 132px; flex: none; border-radius: 10px; object-fit: cover; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.55); }
+.music-art.blank { background: radial-gradient(circle at 35% 35%, rgba(255, 215, 154, 0.18), rgba(255, 154, 46, 0.04) 70%); }
+.music-now-words { display: flex; flex-direction: column; gap: 8px; min-width: 0; flex: 1 1 260px; }
+.music-progress { display: flex; align-items: center; gap: 1.5ch; font-family: var(--mono); font-size: 12px; color: var(--ash); }
+.music-progress-bar { position: relative; flex: 1; height: 3px; border-radius: 3px; background: rgba(233, 225, 210, 0.12); overflow: hidden; }
+.music-progress-bar > span { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, var(--ember), var(--filament)); transition: width 500ms linear; }
+.music-controls .music-play { color: #fff; font-weight: 500; }
+.music-controls button[aria-pressed='true'] { color: #fff; }
+.music-volume { display: flex; align-items: center; gap: 1.5ch; font-size: 13px; color: var(--ash); }
+.music-volume input { width: 160px; accent-color: var(--ember); }
+.music-mood { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 2px; }
+.music-mood-line { color: var(--ash); }
+.music-mood.on .music-mood-line { color: var(--filament); }
+.music-list { display: flex; flex-direction: column; gap: 2px; list-style: none; padding: 0; margin: 0; }
+.music-list.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 18px; }
+.music-entry { display: flex; align-items: center; gap: 12px; width: 100%; padding: 5px 8px 5px 0; text-align: left; border-radius: 8px; color: var(--bone); }
+.music-entry:hover, .music-entry[aria-current='true'] { background: radial-gradient(ellipse at 20% 50%, rgba(255, 154, 46, 0.12), rgba(255, 154, 46, 0) 80%); }
+.music-entry:focus-visible { outline: 2px solid var(--filament); outline-offset: 2px; }
+.music-entry img, .music-entry-blank { width: 40px; height: 40px; flex: none; border-radius: 5px; object-fit: cover; }
+.music-entry-blank { background: rgba(255, 154, 46, 0.08); }
+.music-entry-words { display: flex; flex-direction: column; min-width: 0; }
+.music-entry-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-entry-detail { font-size: 12.5px; color: var(--ash); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.music-entry[aria-current='true'] .music-entry-title { color: var(--filament); }
+@media (prefers-reduced-motion: reduce) { .mood-switch-dot, .music-progress-bar > span { animation: none !important; transition: none !important; } }
