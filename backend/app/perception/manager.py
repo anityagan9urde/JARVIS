@@ -314,7 +314,7 @@ class Perception:
         elif kind == "look":
             state["look"] = {"x": event["x"], "y": event["y"]}
         elif kind == "quality":
-            state["quality"] = {"ok": event["ok"], "issue": event["issue"]}
+            state["quality"] = {"ok": event["ok"], "issue": event["issue"], "dim": bool(event.get("dim"))}
         elif kind == "mood":
             state["mood"] = event["view"]
         elif kind == "vitals":
