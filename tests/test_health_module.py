@@ -192,3 +192,48 @@ class ModuleTests(unittest.TestCase):
         self.feed(10)
         self.health.on_air(170)
         self.assertEqual([n["check"] for n in self.health.snapshot()["nudges"]], ["air"])
+
+
+class RoomFallTests(unittest.TestCase):
+    """The room camera sees falls the desk webcam cannot: the same check runs on its pose."""
+
+    setUp = ModuleTests.setUp
+
+    def room_pose(self, shoulder_y, visible=True):
+        points = {"l_shoulder": [0.4, shoulder_y, 0.99], "r_shoulder": [0.6, shoulder_y, 0.99]}
+        return {"kind": "pose", "visible": visible, "points": points if visible else {}}
+
+    def test_a_fall_seen_by_the_room_camera(self):
+        self.confirm.append(True)
+        self.health.on_room("presence", {"kind": "presence", "face": False, "faces": 0})
+        for _ in range(6):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.4))
+        self.clock.now += 0.5
+        self.health.on_room("pose", self.room_pose(0.85))
+        for _ in range(24):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.86))
+        self.assertEqual(self.health.snapshot()["fall"]["stage"], "asking")
+
+    def test_sitting_down_in_view_of_the_room_camera_is_not_a_fall(self):
+        self.health.on_room("presence", {"kind": "presence", "face": True, "faces": 1})
+        for _ in range(6):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.4))
+        for _ in range(26):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.86))
+        self.assertIsNone(self.health.snapshot()["fall"])
+
+    def test_the_room_fall_check_follows_the_fall_switch(self):
+        with self.connect() as connection:
+            self.health.save_settings(connection, {"checks": {"fall": False}})
+        self.confirm.append(True)
+        for _ in range(6):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.4))
+        for _ in range(26):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.86))
+        self.assertIsNone(self.health.snapshot()["fall"])

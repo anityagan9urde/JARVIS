@@ -26,8 +26,8 @@ PRESENCE_TICK_S = 5.0
 SAVE_SEEN_EVERY_S = 60.0
 
 
-def load_settings(connection) -> dict:
-    return {**DEFAULTS, **(vault.get(connection, SETTINGS_KEY, {}) or {})}
+def load_settings(connection, key: str = SETTINGS_KEY) -> dict:
+    return {**DEFAULTS, **(vault.get(connection, key, {}) or {})}
 
 
 class _ThreadRunner:
@@ -73,8 +73,10 @@ class _ProcessRunner:
 class Perception:
     def __init__(self, connect, config: Callable[[], dict], greeter: Callable[[float | None], str] | None = None,
                  runner: str = "process", parts=None, clock: Callable[[], float] = time.time,
-                 restart_delays: tuple = (2, 5, 15, 30, 60)):
+                 restart_delays: tuple = (2, 5, 15, 30, 60), settings_key: str = SETTINGS_KEY, track_presence: bool = True):
         self.connect = connect
+        self.settings_key = settings_key
+        self.track_presence = track_presence   # the room camera does not greet or count as the owner arriving
         self.config = config
         self.greeter = greeter
         self.clock = clock
@@ -103,20 +105,20 @@ class Perception:
     # ---------------------------------------------------------------- settings
 
     def set_enabled(self, connection, enabled: bool) -> dict:
-        settings = {**load_settings(connection), "enabled": bool(enabled)}
-        vault.put(connection, SETTINGS_KEY, settings)
+        settings = {**load_settings(connection, self.settings_key), "enabled": bool(enabled)}
+        vault.put(connection, self.settings_key, settings)
         return settings
 
     def set_camera(self, connection, index: int | None) -> dict:
-        settings = {**load_settings(connection), "camera_index": index}
-        vault.put(connection, SETTINGS_KEY, settings)
+        settings = {**load_settings(connection, self.settings_key), "camera_index": index}
+        vault.put(connection, self.settings_key, settings)
         return settings
 
     # ---------------------------------------------------------------- lifecycle
 
     def start(self) -> None:
         with self.connect() as connection:
-            settings = load_settings(connection)
+            settings = load_settings(connection, self.settings_key)
             self._owner = vault.get(connection, OWNER_KEY, []) or []
             last_seen = vault.get(connection, LAST_SEEN_KEY, None)
         if not settings["enabled"]:
@@ -135,7 +137,7 @@ class Perception:
         config = dict(self.config())
         config["owner"] = self._owner
         with self.connect() as connection:
-            settings = load_settings(connection)
+            settings = load_settings(connection, self.settings_key)
         if settings.get("camera_index") is not None:
             config["camera_index"] = settings["camera_index"]
         self._events, self._commands = self.runner.queues()
@@ -334,6 +336,8 @@ class Perception:
                 log.exception("A perception listener failed")
 
     def _update_presence(self, face: bool, owner: bool | None) -> None:
+        if not self.track_presence:
+            return
         if owner is None and face:
             return  # wait until we know who it is
         now = self.clock()

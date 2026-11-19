@@ -19,7 +19,7 @@ from typing import Callable
 from .. import vault
 from . import live, rppg, store
 from .base import Signal
-from .checks import default_checks
+from .checks import default_checks, fall as fall_check
 
 log = logging.getLogger(__name__)
 
@@ -79,6 +79,8 @@ class HealthModule:
         self._mood: dict | None = None
         self._body_event: dict | None = None
         self._body_state = ("away", clock())
+        self.room_fall = fall_check.Check()   # the same fall check, on the room camera's view
+        self._room_face = False
         self._air_checked = 0.0
         self._minute = self._new_minute(clock())
         self._settings = _default_settings()
@@ -204,6 +206,18 @@ class HealthModule:
                     self._minute["pulse"].append(float(bpm))
             elif kind in ("stopped",) or (kind == "status" and event.get("camera") in ("off", "paused", "unavailable")):
                 self._absent(now)
+
+    def on_room(self, kind: str, event: dict) -> None:
+        """Events from the room camera. It watches for falls across the whole room."""
+        self._load()
+        now = self.clock()
+        with self._lock:
+            if kind == "presence":
+                self._room_face = bool(event.get("face"))
+            elif kind == "pose" and self.on("fall"):
+                self.room_fall.body({"face": self._room_face}, now)
+                for signal in self.room_fall.pose(event, now):
+                    self._signal("fall", signal, now)
 
     def on_air(self, aqi: float | None) -> None:
         self._load()
