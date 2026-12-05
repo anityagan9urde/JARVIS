@@ -4,6 +4,8 @@ import { Mic } from 'lucide-react'
 import { complete, parse, type Parsed } from './commands'
 import type { Mode } from './conversation'
 import { record, TAP_HINT, type Recording } from './mic'
+import { useSpeaking } from './useSpeaking'
+import { stopSpeaking } from './voice'
 import { api } from './api'
 import { conversation, healthState, setListening } from './session'
 import { useConversation } from './useJarvis'
@@ -27,6 +29,7 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
   const history = useRef<string[]>([])
   const cursor = useRef(-1)
   const recording = useRef<Recording | null>(null)
+  const speaking = useSpeaking()
   const released = useRef(false)
   const suggestions = text.startsWith(':') ? complete(text).filter((item) => item.trim() !== text.trim()) : []
 
@@ -47,6 +50,7 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
     history.current = [value.trim(), ...history.current.filter((item) => item !== value.trim())].slice(0, HISTORY)
     cursor.current = -1
     setText('')
+    stopSpeaking()  // a new request makes the old answer moot
     if (parsed.kind === 'local') onLocal(parsed)
     else if (healthState.get()?.fall) {
       // While JARVIS is asking whether you are all right, an answer goes there first.
@@ -76,6 +80,7 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
 
   async function startTalking() {
     if (hearing !== 'off') return
+    stopSpeaking()  // you are talking now: JARVIS stops
     try {
       setHearing('recording')
       setListening(true)
@@ -132,6 +137,9 @@ export default function CommandLine({ mode, onLocal, onError, prompt, placeholde
         onChange={(event) => { setText(event.target.value); cursor.current = -1 }}
         onKeyDown={onKey} placeholder={hint}
       />
+      {speaking && (
+        <button type="button" className="stop-talking" onClick={stopSpeaking} title="Stop talking (Esc)">Stop talking</button>
+      )}
       <button
         type="button" className="command-mic" aria-label="Hold to talk" aria-pressed={hearing === 'recording'}
         onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); void startTalking() }}

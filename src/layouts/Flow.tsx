@@ -1,5 +1,7 @@
+import { useEffect, useRef } from 'react'
 import CommandLine from '../CommandLine'
 import { Markdown } from '../FormattedText'
+import { TurnOff } from '../TurnOff'
 import type { Parsed, View } from '../commands'
 import { VIEWS } from '../commands'
 import type { Mode } from '../conversation'
@@ -64,6 +66,29 @@ function Talk() {
   )
 }
 
+/** Scrolls the conversation, following new text unless the owner has scrolled up to read. */
+function TalkPanel() {
+  const panel = useRef<HTMLElement>(null)
+  const following = useRef(true)
+  useEffect(() => {
+    const element = panel.current
+    if (!element) return
+    const toBottom = () => { if (following.current) element.scrollTop = element.scrollHeight }
+    const onScroll = () => { following.current = element.scrollHeight - element.scrollTop - element.clientHeight < 40 }
+    const mutations = new MutationObserver(toBottom)
+    mutations.observe(element, { childList: true, subtree: true, characterData: true })
+    element.addEventListener('scroll', onScroll, { passive: true })
+    toBottom()
+    return () => { mutations.disconnect(); element.removeEventListener('scroll', onScroll) }
+  }, [])
+  const latestId = useConversation().entries.at(-1)?.id
+  useEffect(() => {
+    following.current = true
+    if (panel.current) panel.current.scrollTop = panel.current.scrollHeight
+  }, [latestId])
+  return <section ref={panel} className="flow-talk" aria-label="Conversation"><Talk /></section>
+}
+
 export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
   const voice = useVoiceOn()
   const watching = usePerception()
@@ -85,6 +110,7 @@ export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
           )}
           <button aria-pressed={voice === 'on'} onClick={() => voiceOn.set(voice === 'on' ? 'off' : 'on')}>{voice === 'on' ? 'Voice on' : 'Voice off'}</button>
           <button title="Switch to the engine layout (F2)" onClick={() => layout.set('engine')}>Engine</button>
+          <TurnOff />
           <time>{jarvis.clock.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</time>
         </div>
       </header>
@@ -95,7 +121,7 @@ export default function Flow({ jarvis, view, mode, setMode, onLocal }: Props) {
 
       <div className="flow-orb"><Orb /></div>
 
-      <section className="flow-talk" aria-label="Conversation"><Talk /></section>
+      <TalkPanel />
 
       <footer className="flow-command">
         {jarvis.notice && <p className="flow-notice" role="status">{jarvis.notice} <button onClick={() => jarvis.setNotice('')}>Dismiss</button></p>}

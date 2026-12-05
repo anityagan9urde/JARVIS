@@ -1,4 +1,4 @@
-import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, MetricPoint, MusicStatus, PerceptionState, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
+import type { AgentMode, AgentResult, AirField, AppState, Feed, Ledger, HealthLiveReply, HealthView, LiveState, RoomStatus, MetricPoint, MusicStatus, PerceptionState, PlayerEntry, PlayerSearch, PlayerStatus, SatelliteImage, SystemStatus, VoiceStatus, WeatherReport, WeatherSettings } from './types'
 
 declare global {
   interface Window {
@@ -10,6 +10,7 @@ declare global {
       /** Tell the desktop shell what JARVIS is doing, so the corner eye can show it. */
       presence?: (value: { mood: string; level: number; attention: boolean; look: { x: number; y: number } | null }) => void
       alarm?: (on: boolean) => void
+      quit?: () => Promise<void>
       /** Open a public web page in the system browser. */
       openExternal?: (url: string) => Promise<boolean>
       e2e?: boolean
@@ -68,6 +69,11 @@ export const api = {
   musicDevices: () => request<{ id: string; name: string; type: string; active: boolean }[]>('GET', '/music/devices'),
   musicDevice: (id: string) => request<MusicStatus>('POST', '/music/device', { id }),
   musicLogin: () => request<MusicStatus>('POST', '/music/login', {}),
+  player: () => request<PlayerStatus>('GET', '/music/player'),
+  playerSearch: (q: string) => request<PlayerSearch>('GET', '/music/search?q=' + encodeURIComponent(q)),
+  playerPlaylists: () => request<PlayerEntry[]>('GET', '/music/playlists'),
+  playerPlay: (uri: string) => request<PlayerStatus>('POST', '/music/play', { uri }),
+  playerControl: (action: string, value?: number) => request<PlayerStatus>('POST', '/music/player', value === undefined ? { action } : { action, value }),
   wellbeing: () => request<HealthView>('GET', '/wellbeing'),
   wellbeingLive: () => request<HealthLiveReply>('POST', '/wellbeing/live', {}),
   wellbeingSettings: (body: { checks?: Record<string, boolean>; keep_awake?: boolean; schedule?: { start: string; end: string } | null }) =>
@@ -75,11 +81,24 @@ export const api = {
   stopAlarm: () => request<HealthView>('POST', '/wellbeing/alarm/stop', {}),
   ackNudge: (id: string) => request('POST', '/wellbeing/nudges/' + id + '/ack', {}),
   fallOk: () => request<HealthView>('POST', '/wellbeing/fall/ok', {}),
+  fallRehearse: () => request<{ verdict: 'fallen' | 'fine' | 'unsure'; trail: string[] }>('POST', '/wellbeing/fall/rehearse', {}),
   healthReply: (text: string) => request<{ answered: boolean }>('POST', '/wellbeing/reply', { text }),
   learnPosture: () => request<HealthView>('POST', '/wellbeing/posture/learn', {}),
   measurePulse: () => request<HealthView>('POST', '/wellbeing/pulse', {}),
   exportHealth: () => request<Record<string, unknown>>('GET', '/wellbeing/export'),
   wipeHealth: () => request('DELETE', '/wellbeing/data'),
+  room: () => request<RoomStatus>('GET', '/room'),
+  roomSettings: (body: { host?: string; username?: string; password?: string; personality?: boolean; quiet?: { start: string; end: string } }) =>
+    request<RoomStatus>('POST', '/room/settings', body),
+  roomSearch: () => request<{ cameras: { host: string; ready: boolean }[] }>('POST', '/room/search', {}),
+  roomTest: () => request<{ ok: boolean; detail: string }>('POST', '/room/test', {}),
+  roomWatch: (on: boolean) => request<RoomStatus>('POST', '/room/watch', { on }),
+  roomMove: (pan: number, tilt: number, seconds: number) => request('POST', '/room/move', { pan, tilt, seconds }),
+  roomGesture: (feeling: string) => request('POST', '/room/gesture', { feeling }),
+  roomSaveView: (name: string) => request<RoomStatus>('POST', '/room/views/' + encodeURIComponent(name), {}),
+  roomGoView: (name: string) => request<RoomStatus>('POST', '/room/views/' + encodeURIComponent(name) + '/go', {}),
+  roomDeleteView: (name: string) => request<RoomStatus>('DELETE', '/room/views/' + encodeURIComponent(name)),
+  roomFrame: () => request<{ image: string }>('GET', '/room/frame'),
   transcribe: (audio_base64: string) => request<{ text: string }>('POST', '/transcribe', { audio_base64 }),
   vision: (question: string, image_data_url: string) => request<{ reply: string }>('POST', '/vision', { question, image_data_url }),
 }

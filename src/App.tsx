@@ -7,6 +7,7 @@ import Engine from './layouts/Engine'
 import Flow from './layouts/Flow'
 import { conversation, layout, showing, voiceOn } from './session'
 import { useJarvis, useLayout, useShowing } from './useJarvis'
+import { isSpeaking, stopSpeaking } from './voice'
 
 export default function App() {
   const jarvis = useJarvis()
@@ -23,6 +24,7 @@ export default function App() {
       case 'approve': void conversation.answer(true); break
       case 'deny': void conversation.answer(false); break
       case 'new': conversation.reset(); break
+      case 'off': void window.jarvis?.quit?.(); break
       case 'mode': setMode(command.argument as Mode); break
       case 'voice': voiceOn.set(command.argument as 'on' | 'off'); break
     }
@@ -33,6 +35,8 @@ export default function App() {
       if (event.key === 'F2') {
         event.preventDefault()
         layout.set(layout.get() === 'flow' ? 'engine' : 'flow')
+      } else if (event.key === 'Escape' && isSpeaking()) {
+        stopSpeaking()  // Esc first stops JARVIS talking; a second Esc closes the view
       } else if (event.key === 'Escape' && showing.get() && !(event.target instanceof HTMLTextAreaElement)) {
         showing.set(null)
       }

@@ -42,7 +42,7 @@ class ModuleTests(unittest.TestCase):
             self.connection.commit()
 
         self.connect = connect
-        self.health = HealthModule(connect, clock=self.clock, confirm_fall=lambda: self.confirm.pop(0) if self.confirm else None,
+        self.health = HealthModule(connect, clock=self.clock, confirm_fall=lambda source="desk": self.confirm.pop(0) if self.confirm else None,
                                    measure_pulse=self.measure.append, run=lambda work: work())
 
     def feed(self, seconds, step=5.0, **values):
@@ -127,6 +127,42 @@ class ModuleTests(unittest.TestCase):
         self.assertIsNone(self.health.snapshot()["fall"])
         self.assertIsNone(self.health.snapshot()["alarm"])
 
+    def test_covering_the_desk_lens_is_not_a_fall(self):
+        def pose(y):
+            return {"kind": "pose", "visible": True, "points": {"l_shoulder": [0.4, y, 0.9], "r_shoulder": [0.6, y, 0.9]}}
+
+        self.health.on_perception("pose", pose(0.35))
+        self.clock.now += 0.5
+        self.health.on_perception("pose", pose(0.7))           # the hand reaching up drags the estimate down
+        self.clock.now += 1.0
+        self.health.on_perception("sight", {"kind": "sight", "blind": True})
+        for _ in range(30):
+            self.clock.now += 1.0
+            self.health.on_perception("pose", {"kind": "pose", "visible": False, "points": {}})
+            self.health.tick()
+        self.assertIsNone(self.health.snapshot()["fall"])
+        self.assertTrue(self.health.snapshot()["cameras"]["desk_covered"])
+        texts = [row[0] for row in self.connection.execute("SELECT text FROM health_events WHERE check_name = 'fall'")]
+        self.assertIn("The desk camera was covered.", texts)
+
+    def test_the_investigation_trail_is_kept(self):
+        from app.health.investigate import Finding
+
+        self.confirm.append(Finding(False, ["No keyboard or mouse for 40 seconds.", "The room camera turned to the desk and saw you sitting or standing normally."]))
+        self._fall()
+        self.assertIsNone(self.health.snapshot()["fall"])
+        texts = [row[0] for row in self.connection.execute("SELECT text FROM health_events WHERE check_name = 'fall' ORDER BY rowid")]
+        self.assertEqual(texts[-1], "The room camera turned to the desk and saw you sitting or standing normally.")
+
+    def test_an_unsure_investigation_asks_and_says_why(self):
+        from app.health.investigate import Finding
+
+        self.confirm.append(Finding(None, ["The desk webcam is covered, so it cannot help.", "Nothing could confirm you are all right, so I will ask."]))
+        self._fall()
+        fall = self.health.snapshot()["fall"]
+        self.assertEqual(fall["stage"], "asking")
+        self.assertEqual(len(fall["trail"]), 2)
+
     def test_fall_unanswered_raises_the_alarm(self):
         self.confirm.append(True)
         self._fall()
@@ -192,3 +228,48 @@ class ModuleTests(unittest.TestCase):
         self.feed(10)
         self.health.on_air(170)
         self.assertEqual([n["check"] for n in self.health.snapshot()["nudges"]], ["air"])
+
+
+class RoomFallTests(unittest.TestCase):
+    """The room camera sees falls the desk webcam cannot: the same check runs on its pose."""
+
+    setUp = ModuleTests.setUp
+
+    def room_pose(self, shoulder_y, visible=True):
+        points = {"l_shoulder": [0.4, shoulder_y, 0.99], "r_shoulder": [0.6, shoulder_y, 0.99]}
+        return {"kind": "pose", "visible": visible, "points": points if visible else {}}
+
+    def test_a_fall_seen_by_the_room_camera(self):
+        self.confirm.append(True)
+        self.health.on_room("presence", {"kind": "presence", "face": False, "faces": 0})
+        for _ in range(6):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.4))
+        self.clock.now += 0.5
+        self.health.on_room("pose", self.room_pose(0.85))
+        for _ in range(24):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.86))
+        self.assertEqual(self.health.snapshot()["fall"]["stage"], "asking")
+
+    def test_sitting_down_in_view_of_the_room_camera_is_not_a_fall(self):
+        self.health.on_room("presence", {"kind": "presence", "face": True, "faces": 1})
+        for _ in range(6):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.4))
+        for _ in range(26):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.86))
+        self.assertIsNone(self.health.snapshot()["fall"])
+
+    def test_the_room_fall_check_follows_the_fall_switch(self):
+        with self.connect() as connection:
+            self.health.save_settings(connection, {"checks": {"fall": False}})
+        self.confirm.append(True)
+        for _ in range(6):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.4))
+        for _ in range(26):
+            self.clock.now += 0.5
+            self.health.on_room("pose", self.room_pose(0.86))
+        self.assertIsNone(self.health.snapshot()["fall"])

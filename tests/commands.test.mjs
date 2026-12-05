@@ -17,6 +17,7 @@ test('every local command parses', () => {
   assert.deepEqual(parse(':approve'), { kind: 'local', name: 'approve', argument: '' })
   assert.deepEqual(parse(':deny'), { kind: 'local', name: 'deny', argument: '' })
   assert.deepEqual(parse(':new'), { kind: 'local', name: 'new', argument: '' })
+  assert.deepEqual(parse(':off'), { kind: 'local', name: 'off', argument: '' })
   assert.deepEqual(parse(':mode plan'), { kind: 'local', name: 'mode', argument: 'plan' })
   assert.deepEqual(parse(':voice off'), { kind: 'local', name: 'voice', argument: 'off' })
 })

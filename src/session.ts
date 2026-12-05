@@ -5,7 +5,7 @@ import { api } from './api'
 import type { View } from './commands'
 import { VIEWS } from './commands'
 import { createConversation, type TurnResult } from './conversation'
-import { speakable } from './format'
+import { FEELING_MS, feelingMood } from './feelings'
 import { presence } from './presence'
 export { gazeFor } from './gaze'
 import { onLevel, runClientActions, speak } from './voice'
@@ -143,11 +143,17 @@ async function afterTurn(result: TurnResult) {
       if ((VIEWS as readonly string[]).includes(view)) showing.set(view as View)
     }
     if (action.name === 'speak') spoke = true
+    if (action.name === 'express') {
+      // The head moves in the room; the orb and the corner eye show the same feeling for a moment.
+      const look = feelingMood(String(action.arguments.feeling ?? ''))
+      presence.set(look)
+      window.setTimeout(() => presence.set({ mood: 'idle', level: 0 }), FEELING_MS)
+    }
   }
   const problems = await runClientActions(actions.filter((action) => action.name !== 'show'))
   for (const problem of problems) notice(problem)
   if (!spoke && voiceOn.get() === 'on' && result.reply) {
-    speak(speakable(result.reply)).catch((cause) => notice(cause instanceof Error ? cause.message : 'The voice is unavailable.'))
+    speak(result.reply).catch((cause) => notice(cause instanceof Error ? cause.message : 'The voice is unavailable.'))
   }
 }
 

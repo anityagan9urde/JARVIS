@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { test } from 'node:test'
 
-import { INDEX, SIZE, frame } from '../src/eye/model.ts'
+import { INDEX, RAMP, SIZE, frame } from '../src/eye/model.ts'
 
 const { place } = createRequire(import.meta.url)('../desktop/eyePlacement.cjs')
 
@@ -13,38 +13,40 @@ const positions = (pixels, ...indices) => {
   pixels.forEach((value, index) => { if (indices.includes(value)) found.push([index % SIZE, Math.floor(index / SIZE)]) })
   return found
 }
-const IRIS = [INDEX.iris, INDEX.irisBright, INDEX.flare, INDEX.tide]
+const GLOW = Array.from({ length: RAMP }, (_, step) => INDEX.glow + step)
+const FLARE = Array.from({ length: RAMP }, (_, step) => INDEX.flare + step)
+const LIT = [...GLOW, ...FLARE]
+const HOT = [INDEX.glow + RAMP - 2, INDEX.glow + RAMP - 1, INDEX.flare + RAMP - 2, INDEX.flare + RAMP - 1]
+const brightness = (pixels) => pixels.reduce((sum, value) => sum + (LIT.includes(value) ? (value - INDEX.glow) % RAMP : 0), 0)
+const centre = (list) => list.reduce((sum, [x, y]) => [sum[0] + x / list.length, sum[1] + y / list.length], [0, 0])
 
-test('a frame is a square of palette indices with transparent corners', () => {
+test('a frame is a square lens in a bezel, with transparent corners', () => {
   const pixels = frame(base)
   assert.equal(pixels.length, SIZE * SIZE)
   for (const corner of [0, SIZE - 1, SIZE * (SIZE - 1), SIZE * SIZE - 1]) assert.equal(pixels[corner], INDEX.clear)
-  assert.ok(count(pixels, ...IRIS) > 20)
-  assert.ok(count(pixels, INDEX.pupil) >= 4)
-  assert.ok(pixels.every((value) => value <= INDEX.dither))
+  assert.ok(count(pixels, INDEX.bezel) > 50)
+  assert.ok(count(pixels, INDEX.rim) > 100)
+  assert.ok(count(pixels, ...GLOW) > 300, 'the lens glows')
+  assert.ok(count(pixels, ...HOT) >= 4, 'the core is white-hot')
+  assert.ok(pixels.every((value) => value < INDEX.flare + RAMP))
 })
 
-test('the pupil stays inside the eye however far it looks', () => {
+test('the hot core follows the look and stays inside the lens', () => {
   for (const [lookX, lookY] of [[100, 0], [-100, 0], [0, 100], [0, -100], [50, -50], [NaN, Infinity]]) {
-    const pixels = frame({ ...base, lookX, lookY })
-    const pupil = positions(pixels, INDEX.pupil)
-    assert.ok(pupil.length >= 3, `pupil vanished for ${lookX},${lookY}`)
-    for (const [x, y] of pupil) {
-      assert.ok(x >= 5 && x <= 26 && y >= 9 && y <= 23, `pupil pixel at ${x},${y} for look ${lookX},${lookY}`)
-    }
+    const hot = positions(frame({ ...base, lookX, lookY }), ...HOT)
+    assert.ok(hot.length >= 3, `core vanished for ${lookX},${lookY}`)
+    for (const [x, y] of hot) assert.ok(x >= 5 && x <= 26 && y >= 5 && y <= 26, `hot pixel at ${x},${y}`)
   }
-  const left = positions(frame({ ...base, lookX: -1 }), INDEX.pupil)
-  const right = positions(frame({ ...base, lookX: 1 }), INDEX.pupil)
-  const mean = (list) => list.reduce((sum, [x]) => sum + x, 0) / list.length
-  assert.ok(mean(right) - mean(left) >= 4, 'looking right must move the pupil right')
+  const left = centre(positions(frame({ ...base, lookX: -1 }), ...HOT))
+  const right = centre(positions(frame({ ...base, lookX: 1 }), ...HOT))
+  assert.ok(right[0] - left[0] >= 6, 'looking right must move the core right')
 })
 
-test('a full blink leaves no iris or pupil', () => {
+test('a full blink closes the shutter', () => {
   const closed = frame({ ...base, blink: 1 })
-  assert.equal(count(closed, ...IRIS, INDEX.pupil), 0)
-  assert.ok(count(closed, INDEX.lid) > 8, 'the closed lid is still drawn')
-  const half = frame({ ...base, blink: 0.5 })
-  assert.ok(count(half, ...IRIS) < count(frame(base), ...IRIS))
+  assert.equal(count(closed, ...LIT, INDEX.glint), 0)
+  assert.ok(count(closed, INDEX.rim) > 100, 'the bezel is still drawn')
+  assert.ok(count(frame({ ...base, blink: 0.5 }), ...LIT) < count(frame(base), ...LIT))
 })
 
 test('mood changes the eye', () => {
@@ -52,19 +54,18 @@ test('mood changes the eye', () => {
   const alert = frame({ ...base, mood: 'alert' })
   const listening = frame({ ...base, mood: 'listening' })
   const thinking = frame({ ...base, mood: 'thinking' })
-  assert.equal(count(idle, INDEX.flare), 0)
-  assert.ok(count(alert, INDEX.flare) > 10)
-  assert.ok(count(listening, INDEX.tide) > 10)
-  assert.ok(count(listening, INDEX.pupil) > count(idle, INDEX.pupil), 'listening dilates the pupil')
-  assert.ok(count(thinking, INDEX.white, INDEX.iris, INDEX.irisBright, INDEX.pupil) < count(idle, INDEX.white, INDEX.iris, INDEX.irisBright, INDEX.pupil), 'thinking narrows the eye')
-  const sleepy = frame({ ...base, sleepy: true })
-  assert.ok(count(sleepy, ...IRIS) < count(idle, ...IRIS))
+  assert.equal(count(idle, ...FLARE), 0)
+  assert.ok(count(alert, ...FLARE) > 300, 'alert burns red')
+  assert.equal(count(alert, ...GLOW), 0)
+  assert.ok(count(listening, ...HOT) > count(idle, ...HOT), 'listening widens the core')
+  assert.ok(count(thinking, ...LIT) < count(idle, ...LIT), 'thinking narrows the shutter')
+  assert.ok(brightness(frame({ ...base, sleepy: true })) < brightness(idle), 'sleep dims the eye')
 })
 
-test('speaking brightens the iris with loudness', () => {
+test('speaking brightens the core with loudness', () => {
   const quiet = frame({ ...base, mood: 'speaking', level: 0 })
   const loud = frame({ ...base, mood: 'speaking', level: 1 })
-  assert.ok(count(loud, INDEX.irisBright) > count(quiet, INDEX.irisBright))
+  assert.ok(brightness(loud) > brightness(quiet))
 })
 
 test('the same input gives the same frame', () => {

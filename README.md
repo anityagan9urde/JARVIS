@@ -1,6 +1,6 @@
 # JARVIS
 
-A local-first Windows command center for goals, tasks, and scheduled missions. This repository is separate from createLinkedinPosts.
+A local-first Windows assistant: goals, tasks and scheduled missions, a local AI agent, voice, cameras and health checks. Everything runs on your own PC.
 
 ## What works now
 
@@ -13,14 +13,70 @@ A local-first Windows command center for goals, tasks, and scheduled missions. T
 
 Voice, camera, screen capture, Codex handoff, online calendars, and packaging are later milestones. Their status is shown honestly in the UI.
 
-## Run in VS Code on Windows
+## Run JARVIS on your own PC
 
-Prerequisites: Node 24, Python 3.12, and npm. Open this folder in VS Code, then run:
+JARVIS runs everything on your own computer: the language model, speech, voice and vision. That needs a capable NVIDIA GPU.
+
+### What it was built on
+
+| Part | Built and tuned on | Minimum |
+|---|---|---|
+| GPU | NVIDIA RTX 4070 SUPER, 12 GB video memory | NVIDIA, 8 GB video memory, with a smaller model |
+| Memory | 32 GB | 16 GB |
+| CPU | AMD Ryzen 7 7800X3D, 8 cores | 6 cores |
+| Disk | | 25 GB free |
+| System | Windows 11 | 64-bit Windows 10 22H2 or Windows 11 |
+| Tools | Node 24, Python 3.12, Ollama, Git | the same |
+
+The default model, `gemma4:12b`, takes about 9 GB of video memory, and speech and vision use most of the rest. On a card with 8 to 11 GB, use a smaller model such as `qwen3.5:9b`. With less than 8 GB, or no NVIDIA GPU, JARVIS is not expected to work. A webcam is optional; Watching and Health need one.
+
+### One-step setup
+
+Install [Node 24](https://nodejs.org), [Python 3.12](https://www.python.org/downloads/), [Ollama](https://ollama.com/download) and [Git](https://git-scm.com), or use winget:
+
+    winget install OpenJS.NodeJS Python.Python.3.12 Ollama.Ollama Git.Git
+
+Then clone the repository and run setup:
+
+    git clone https://github.com/anityagan9urde/JARVIS.git
+    cd JARVIS
+    powershell -ExecutionPolicy Bypass -File scripts\setup.ps1
+
+Setup first checks your PC against the table above. If a minimum is not met, it lists what is missing and stops before installing anything. If the PC passes, it:
+
+1. installs the Node packages and the Python environment, every package pinned with a hash
+2. pulls the language model through Ollama (about 8 GB)
+3. downloads the speech, voice and vision models (about 900 MB) and checks every file against `backend/model_manifest.json`
+4. builds the app
+
+Then start JARVIS with `npm start`.
+
+| Option | What it does |
+|---|---|
+| `-CheckOnly` | Only check the PC. Installs nothing. |
+| `-Model qwen3.5:9b` | Use another Ollama model. It is saved as the `JARVIS_MODEL` user environment variable. |
+| `-Force` | Carry on even if a minimum is not met. |
+
+Running setup again is safe: whatever is already installed and correct is skipped. Once the packages are installed, `npm run setup` runs it too.
+
+### Your own settings
+
+Some features are tied to the hardware and accounts of the PC JARVIS was built on. Everything else works without them.
+
+- **Room camera.** Built for a TP-Link Tapo C200. Other cameras that support ONVIF and RTSP may work.
+- **Mood music.** Needs the separate Mood Music app and a Spotify login. Without it, the Music view stays off.
+- **Air quality.** Set your own location in the Air view. The WAQI and OpenAQ keys are optional.
+
+### Manual setup
+
+If you prefer to run the steps yourself:
 
     npm install
     py -3.12 -m venv .venv312
     .\.venv312\Scripts\python.exe -m pip install --no-deps --require-hashes -r backend\requirements.txt
     git config core.hooksPath scripts/hooks
+    ollama pull gemma4:12b
+    .\.venv312\Scripts\python.exe scripts\fetch-models.py
     npm run build
     npm start
 
@@ -28,11 +84,13 @@ For live frontend changes, run `npm run dev` instead.
 
 The Electron window starts the local Python worker. Closing the window leaves JARVIS in the tray so scheduled missions can run. Use the tray menu to quit. Data is kept under the app's user-data directory; the worker only listens on 127.0.0.1, on a port chosen at random each launch, and refuses to start without the temporary auth token the desktop process supplies.
 
-To add local model chat, install Ollama separately and run:
-
-    ollama pull gemma4:12b
-
 The task and goal commands work without Ollama.
+
+## Starting and turning off
+
+- **Start.** Use the JARVIS shortcut in the Start menu or on the desktop. Right-click either one and choose Pin to taskbar for a taskbar icon. `node desktop/launch.cjs --install-shortcuts` recreates the shortcuts.
+- **Turn off.** Use the power button at the top right, type `:off`, choose Turn off JARVIS in the tray, or run `scripts\stop-jarvis.ps1`. JARVIS stops the camera and music cleanly, hands the camera back to its automatic settings, and ends every process it started. Nothing runs until you start it again.
+- **Closing the window** only hides it to the tray.
 
 ## Checks
 
@@ -98,6 +156,16 @@ The Health view holds every check about your body. It needs watching to be on. E
 - **Your data.** Numbers only, kept in their own tables. Save them as a file or delete them all from the Health view.
 
 In a dark room JARVIS can still tell you are at the desk, but it cannot read your eyes, so the eye checks and the wake-up alarm wait for better light.
+
+## Room camera
+
+The Room view connects the Tapo C200 as JARVIS's second eye and its head. Video and movement stay on your home network: the stream is RTSP and the head is driven over ONVIF with a digest login. The Tapo cloud is never involved.
+
+- **Setting it up.** Make a Camera Account in the Tapo app, under the camera's Advanced Settings, using only letters and numbers. Then use Find my camera in the Room view, enter the account, and connect. The password is sealed in the vault and never shown.
+- **What it sees.** A second camera process watches the room for presence, pose and motion. The fall alert covers the whole room, and `look` can use the room camera.
+- **Body language.** Seven small gestures: greet, nod, shake, curious, think, excited and droop. Each one returns the head to where it started, at least three seconds apart and at most a dozen moves a minute. JARVIS uses them through the `express` tool, and the orb and the corner eye show the same feeling.
+- **Personality.** When nothing is asked of it, the head glances out of the window, scans the room, or turns toward movement. Glances are short. Quiet hours, 23:00 to 08:00 by default, stop all idle movement, and one switch turns it off. A health alert always brings it back to the desk.
+- **Privacy.** Block the camera's internet access at your router, or give it a guest network.
 
 ## Air, weather and area cameras
 

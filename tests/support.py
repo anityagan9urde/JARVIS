@@ -19,6 +19,7 @@ os.environ["JARVIS_AUTH_TOKEN"] = TOKEN
 os.environ["JARVIS_VAULT_KEY"] = base64.b64encode(bytes(range(32))).decode()
 os.environ.pop("OLLAMA_HOST", None)
 os.environ["JARVIS_BACKGROUND_FETCH"] = "0"  # tests never reach the network
+os.environ["JARVIS_OLD_MOOD_MUSIC"] = os.path.join(_temp.name, "no-old-mood-music")  # never the owner's real Spotify app
 if str(ROOT / "backend") not in sys.path:
     sys.path.insert(0, str(ROOT / "backend"))
 

@@ -49,9 +49,114 @@ class Parts:
     quality: Callable[[Any, Any], Any]
     encode: Callable[[Any], bytes]
     pose: Callable[[str | None], Any] | None = None
+    stream: Callable[[str], Any] | None = None   # a network camera, by its rtsp:// address
+    brighten: Callable[[Any], tuple] | None = None   # lifts a dim picture for the face models; see light.py
+    blind: Callable[[Any], bool] | None = None        # a covered lens; see light.py
 
 
 # ---------------------------------------------------------------- the real parts
+
+MOTION_EVERY_S = 1.0
+SIGHT_HOLD_S = 1.0   # a covered or uncovered lens must hold this long before it is reported
+
+
+class MotionMeter:
+    """How much the picture changed since the last look, and where: cheap enough to run on every camera."""
+
+    def __init__(self) -> None:
+        self._previous = None
+
+    def update(self, frame) -> tuple[float, float | None] | None:
+        import cv2
+        import numpy as np
+
+        small = cv2.cvtColor(cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        previous, self._previous = self._previous, small
+        if previous is None:
+            return None
+        changed = np.abs(small - previous) > 25
+        level = float(changed.mean())
+        if level < 0.002:
+            return 0.0, None
+        columns = np.nonzero(changed)[1]
+        return round(level, 4), round(float(columns.mean()) / 160.0, 3)
+
+
+class StreamSource:
+    """A network camera. A background reader keeps only the newest frame, so the detectors never fall behind.
+
+    Its address holds the Camera Account password, so it is never logged or shown: describe() redacts it.
+    """
+
+    def __init__(self, url: str, capture_factory=None, retry_s: float = 5.0):
+        import threading
+
+        self._url = url
+        self._factory = capture_factory or self._open
+        self._retry_s = retry_s
+        self._frame = None
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self.status = "reconnecting"
+        self._thread = threading.Thread(target=self._run, name="stream-reader", daemon=True)
+        self._thread.start()
+
+    @staticmethod
+    def _open(url: str):
+        import cv2
+
+        capture = cv2.VideoCapture(url, cv2.CAP_FFMPEG)
+        capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        return capture
+
+    def describe(self) -> str:
+        from ..room.tapo import redact
+
+        return redact(self._url)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            capture = None
+            try:
+                capture = self._factory(self._url)
+                if not capture.isOpened():
+                    self.status = "unavailable"
+                else:
+                    self.status = "ok"
+                    failures = 0
+                    while not self._stop.is_set():
+                        ok, frame = capture.read()
+                        if not ok or frame is None:
+                            failures += 1
+                            if failures >= 25:
+                                break
+                            self._stop.wait(0.02)
+                            continue
+                        failures = 0
+                        with self._lock:
+                            self._frame = frame
+                    self.status = "reconnecting"
+            except Exception as exc:
+                from ..room.tapo import redact
+
+                log.warning("The network camera failed: %s", redact(str(exc)))
+                self.status = "unavailable"
+            finally:
+                if capture is not None:
+                    try:
+                        capture.release()
+                    except Exception:
+                        pass
+            self._stop.wait(self._retry_s)
+
+    def read(self):
+        with self._lock:
+            frame, self._frame = self._frame, None
+        return frame
+
+    def release(self) -> None:
+        self._stop.set()
+
 
 POSE_POINTS = {"nose": 0, "l_shoulder": 11, "r_shoulder": 12, "l_hip": 23, "r_hip": 24}
 
@@ -381,6 +486,8 @@ def real_parts() -> Parts:
     from moodmusic.vision.face import FaceTracker
     from moodmusic.vision.quality import assess_quality
 
+    from . import light
+
     def emotion(path):
         _ensure_emotion_model(path)
         return _quiet_emotion(HSEmotionModel())
@@ -391,7 +498,8 @@ def real_parts() -> Parts:
 
     return Parts(
         camera=CameraSource, tracker=lambda path: FaceTracker(path), emotion=emotion,
-        identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker,
+        identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker, stream=StreamSource,
+        brighten=light.brighten, blind=light.blind,
     )
 
 
@@ -422,9 +530,13 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     pulse: dict | None = None
     live: dict | None = None
     locked = None   # the capture whose exposure is held still for a pulse reading
-    stage = parts.stage(config)
+    room = config.get("profile") == "room"   # a room camera: presence, pose and motion, no mood or identity
+    stage = None if room else parts.stage(config)
+    motion = MotionMeter() if room else None
+    next_motion = 0.0
     paused = False
     last = {"status": None, "face": None, "quality": None}
+    sight = {"blind": False, "candidate": False, "since": 0.0}   # a covered lens, held a moment before it counts
     last_frame = None
     next_identity = 0.0
     enrolling: dict | None = None
@@ -481,15 +593,15 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     next_identity = 0.0
                 elif name == "enroll":
                     enrolling = {"until": t + float(argument), "samples": []}
-                elif name == "calibrate":
+                elif name == "calibrate" and stage is not None:
                     stage.start_calibration()
                     emit({"kind": "calibration", "progress": 0.0})
-                elif name == "force":
+                elif name == "force" and stage is not None:
                     from moodmusic.mood.states import FaceState
 
                     mood = stage.force(FaceState(argument), t)
                     emit({"kind": "mood", "mood": mood, "view": _mood_view(mood, t)})
-                elif name == "hold":
+                elif name == "hold" and stage is not None:
                     stage.set_hold(float(argument))
                 elif name == "live_pulse":
                     live = (live or new_live_pulse()) if argument else None
@@ -502,23 +614,24 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 continue
 
             # Build what is missing, retrying a busy camera or a failed model.
-            if camera is None or tracker is None or emotion is None:
+            if camera is None or tracker is None or (emotion is None and not room):
                 if t < retry_at:
                     sleep(0.1)
                     continue
                 try:
                     if camera is None:
-                        camera = parts.camera(int(config.get("camera_index", 0)))
+                        url = config.get("camera_url")
+                        camera = parts.stream(url) if url and parts.stream is not None else parts.camera(int(config.get("camera_index", 0)))
                     if tracker is None:
                         tracker = parts.tracker(models.get("face_landmarker"))
-                    if emotion is None:
+                    if emotion is None and not room:
                         emotion = parts.emotion(models.get("emotion"))
                 except Exception as exc:
                     log.warning("Perception setup failed: %s", exc)
                     status("unavailable" if camera is None else "model_failed")
                     retry_at = t + retry_s
                     continue
-                if identity is None and parts.identity is not None and not identity_failed:
+                if identity is None and parts.identity is not None and not identity_failed and not room:
                     # Recognising the owner is a bonus: without it, every face counts as the owner.
                     try:
                         identity = parts.identity(models)
@@ -540,6 +653,13 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     sleep(0.1)
                     continue
                 last_frame = frame
+                if parts.blind is not None:
+                    covered = bool(parts.blind(frame))
+                    if covered != sight["candidate"]:
+                        sight["candidate"], sight["since"] = covered, t
+                    if covered != sight["blind"] and t - sight["since"] >= SIGHT_HOLD_S:
+                        sight["blind"] = covered
+                        emit({"kind": "sight", "blind": covered})
                 wanted = live is not None or pulse is not None
                 capture = getattr(camera, "_cap", None)
                 if wanted and capture is not None and locked is not capture:
@@ -548,7 +668,9 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 elif not wanted and locked is not None:
                     lock_camera(camera, False)
                     locked = None
-                observation = tracker.process(frame, int(t * 1000))
+                # The face models see a brightened picture in a dim room; the pulse keeps the camera's own colours.
+                seen, lit = parts.brighten(frame) if parts.brighten is not None else (frame, None)
+                observation = tracker.process(seen, int(t * 1000))
                 face = observation.face_count > 0
 
                 if pulse is not None:
@@ -573,7 +695,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
 
                 if identity is not None and (face or enrolling):
                     if enrolling is not None:
-                        sample = identity.embed(frame) if face else None
+                        sample = identity.embed(seen) if face else None
                         if sample:
                             enrolling["samples"].append(sample)
                         if t >= enrolling["until"]:
@@ -586,7 +708,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                                 emit({"kind": "enrolled", "ok": False, "detail": str(exc)})
                             enrolling = None
                     elif owner and t >= next_identity:
-                        sample = identity.embed(frame)
+                        sample = identity.embed(seen)
                         if sample:
                             matched, score = identity_logic.match(sample, owner)
                             emit({"kind": "identity", "owner": matched, "score": score})
@@ -597,10 +719,31 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 if not face:
                     next_identity = 0.0  # check again as soon as a face returns
 
-                quality = parts.quality(frame, observation)
-                if quality != last["quality"]:
-                    last["quality"] = quality
-                    emit({"kind": "quality", "ok": quality.ok, "issue": quality.issue})
+                if room:
+                    # A room camera: presence (above), pose (below) and motion. No mood, no body summary.
+                    if t >= next_motion:
+                        next_motion = t + MOTION_EVERY_S
+                        moved = motion.update(frame)
+                        if moved is not None:
+                            emit({"kind": "motion", "level": moved[0], "x": moved[1]})
+                    if pose is not None and t >= next_pose:
+                        next_pose = t + POSE_EVERY_S
+                        emit({"kind": "pose", **pose.process(seen, int(t * 1000))})
+                    errors = 0
+                    remaining = 1.0 / fps - (clock() - t)
+                    if remaining > 0:
+                        sleep(remaining)
+                    continue
+                if lit is not None:
+                    from .light import judge
+
+                    quality = judge(parts.quality, frame, seen, observation, lit)
+                else:
+                    quality = parts.quality(frame, observation)
+                dim = bool(lit is not None and lit.dim)
+                if (quality, dim) != last["quality"]:
+                    last["quality"] = (quality, dim)
+                    emit({"kind": "quality", "ok": quality.ok, "issue": quality.issue, "dim": dim})
                 if live is not None:
                     # The pulse needs only a face and its skin. The picture-quality gate is for the mood model.
                     reading = _live_step(live, frame, observation, t)
@@ -609,7 +752,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 if not quality.ok or observation.bbox is None:
                     mood = stage.feed(FaceObservation(0), None, t)
                 else:
-                    raw = emotion.predict(crop_face(frame, observation.bbox))
+                    raw = emotion.predict(crop_face(seen, observation.bbox))
                     if getattr(stage, "calibrating", False):
                         emit({"kind": "calibration", "progress": stage.calibrate(raw, t)})
                     mood = stage.feed(observation, raw, t)
@@ -622,7 +765,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     emit({"kind": "body", **body(t), "face": face, "readable": bool(quality.ok)})
                 if pose is not None and t >= next_pose:
                     next_pose = t + POSE_EVERY_S
-                    emit({"kind": "pose", **pose.process(frame, int(t * 1000))})
+                    emit({"kind": "pose", **pose.process(seen, int(t * 1000))})
                 errors = 0
             except Exception:
                 errors += 1

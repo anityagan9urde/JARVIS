@@ -134,6 +134,7 @@ export function Health() {
   const reply = useLive()
   const [busy, setBusy] = useState('')
   const [note, setNote] = useState('')
+  const [rehearsal, setRehearsal] = useState<string[]>([])
   const [wipeArmed, setWipeArmed] = useState(false)
   const [start, setStart] = useState('')
   const [end, setEnd] = useState('')
@@ -188,6 +189,8 @@ export function Health() {
         </button>
       </header>
       <p className="view-note">Read from the webcam, kept on this computer. Not medical advice.</p>
+      {health?.cameras?.desk_covered && <p className="view-note">The desk camera is covered. Readings and fall checks at the desk wait until it can see again.</p>}
+      {health?.cameras?.room_covered && <p className="view-note">The room camera is covered, so it cannot watch for falls.</p>}
 
       <Heart live={live} watching={watching} measuring={measuring}
         onStartWatching={() => void api.perceptionSettings({ enabled: true }).then(perceptionState.set).catch((cause) => setNote(String(cause)))} />
@@ -253,6 +256,15 @@ export function Health() {
                     </div>
                     <p className="check-about">{check.about}</p>
                     {check.on && words.length > 0 && <p className="row-meta">{words.map((word) => <span key={word}>{word}</span>)}</p>}
+                    {check.name === 'fall' && check.on && (
+                      <>
+                        <p><button className="plain-action" disabled={Boolean(busy)} onClick={() => void run('rehearse', async () => {
+                          const found = await api.fallRehearse()
+                          setRehearsal(found.trail.concat(found.verdict === 'fine' ? 'Result: no fall.' : found.verdict === 'fallen' ? 'Result: it would ask, having seen someone on the floor.' : 'Result: it would ask you.'))
+                        })}>{busy === 'rehearse' ? 'Checking, about half a minute' : 'Test the fall check now (no alarm)'}</button></p>
+                        {rehearsal.length > 0 && <ul className="alarm-trail">{rehearsal.map((step) => <li key={step}>{step}</li>)}</ul>}
+                      </>
+                    )}
                     {check.name === 'posture' && check.on && (
                       <p><button className="plain-action" disabled={Boolean(busy) || !watching} onClick={() => void run('posture', () => api.learnPosture())}>
                         {busy === 'posture' ? 'Hold still' : check.today.learned ? 'Learn my upright posture again' : 'Sit up straight, then learn my upright posture'}

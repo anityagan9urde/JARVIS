@@ -39,3 +39,15 @@ test('returns nothing when unsure', () => {
   assert.equal(matchOutput(devices, 'the'), null)
   assert.equal(matchOutput([], 'usb'), null)
 })
+
+test('a newly connected headset takes over, in stereo rather than hands-free', async () => {
+  const { newHeadset } = await import('../src/outputMatch.ts')
+  const before = [{ deviceId: 'default', label: 'Default - Speakers (Realtek(R) Audio)' }, { deviceId: 'spk', label: 'Speakers (Realtek(R) Audio)' }]
+  const after = [...before,
+    { deviceId: 'hf', label: 'Headset (Rockerz 255 Pro+ Hands-Free)' },
+    { deviceId: 'st', label: 'Headphones (Rockerz 255 Pro+)' }]
+  assert.equal(newHeadset(before, after)?.deviceId, 'st')
+  assert.equal(newHeadset(after, after), null)
+  assert.equal(newHeadset(before, [...before, { deviceId: 'mon', label: 'MSI MP271 (NVIDIA High Definition Audio)' }]), null)
+  assert.equal(newHeadset(before, [...before, { deviceId: 'hf', label: 'Headset (Rockerz 255 Pro+ Hands-Free)' }])?.deviceId, 'hf')
+})

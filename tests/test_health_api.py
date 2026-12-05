@@ -61,11 +61,28 @@ class HealthApiTests(unittest.TestCase):
     def test_fall_question_answered_by_text(self):
         from app.health.base import Signal
 
-        with patch.object(self.health, "confirm_fall", lambda: True), patch.object(self.health, "run", lambda work: work()):
+        with patch.object(self.health, "confirm_fall", lambda source="desk": True), patch.object(self.health, "run", lambda work: work()):
             self.health._signal("fall", Signal("fall", "test"), self.health.clock())
         self.assertEqual(self.get("/wellbeing").json()["fall"]["stage"], "asking")
         self.assertFalse(self.post("/wellbeing/reply", {"text": "set a timer"}).json()["answered"])
         self.assertTrue(self.post("/wellbeing/reply", {"text": "yes I'm fine"}).json()["answered"])
+        self.assertIsNone(self.get("/wellbeing").json()["fall"])
+
+    def test_rehearsal_investigates_without_alerting(self):
+        from app.health import investigate
+
+        worker = support.worker()
+        seen = []
+
+        def fake(source="desk", rehearse=False):
+            seen.append((source, rehearse))
+            return investigate.Finding(False, ["The room camera turned to the desk and saw you sitting or standing normally."])
+
+        with patch.object(worker, "confirm_fall", fake):
+            reply = self.post("/wellbeing/fall/rehearse").json()
+        self.assertEqual(seen, [("desk", True)])
+        self.assertEqual(reply["verdict"], "fine")
+        self.assertIn("you just clicked", reply["trail"][0])
         self.assertIsNone(self.get("/wellbeing").json()["fall"])
 
     def test_nudge_ack(self):

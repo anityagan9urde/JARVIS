@@ -60,6 +60,22 @@ def client(**kwargs) -> httpx.AsyncClient:
     return httpx.AsyncClient(event_hooks={**hooks, "request": request_hooks}, **kwargs)
 
 
+def _guard_sync(request: httpx.Request) -> None:
+    url = str(request.url)
+    if not is_allowed(url):
+        host = _host(url)
+        blocked_log.append((datetime.now(timezone.utc).isoformat(), host))
+        raise EgressBlocked(host)
+
+
+def sync_client(**kwargs) -> httpx.Client:
+    """The same allowlist for code that runs in a worker thread."""
+    hooks = kwargs.pop("event_hooks", None) or {}
+    request_hooks = [_guard_sync, *hooks.get("request", [])]
+    kwargs.setdefault("trust_env", False)
+    return httpx.Client(event_hooks={**hooks, "request": request_hooks}, **kwargs)
+
+
 def guard_requests() -> None:
     """Apply the same allowlist to the requests library, which Spotify's client uses.
 

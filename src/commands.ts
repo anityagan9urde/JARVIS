@@ -1,6 +1,6 @@
 // What the owner types is either something to say to JARVIS or a local command that starts with a colon.
 
-export const VIEWS = ['today', 'tasks', 'goals', 'missions', 'weather', 'feeds', 'watching', 'music', 'health', 'activity', 'stats', 'observe'] as const
+export const VIEWS = ['today', 'tasks', 'goals', 'missions', 'weather', 'feeds', 'watching', 'room', 'music', 'health', 'activity', 'stats', 'observe'] as const
 export type View = (typeof VIEWS)[number]
 
 const ARGUMENTS: Record<string, readonly string[] | null> = {
@@ -11,6 +11,7 @@ const ARGUMENTS: Record<string, readonly string[] | null> = {
   approve: null,
   deny: null,
   new: null,
+  off: null,
   mode: ['ask', 'plan', 'careful'],
   voice: ['on', 'off'],
 }

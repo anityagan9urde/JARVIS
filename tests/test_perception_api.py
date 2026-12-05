@@ -53,7 +53,15 @@ class PerceptionApiTests(unittest.TestCase):
         self.assertEqual(self.post("/music/control", {"action": "explode"}).status_code, 422)
         self.assertEqual(self.post("/music/settings", {"mode": "sideways"}).status_code, 422)
 
+    def test_shutdown_stops_the_camera_and_music_cleanly(self):
+        calls = []
+        with patch.object(self.worker, "stop_senses", lambda: calls.append("stopped")):
+            answer = self.post("/system/shutdown")
+        self.assertEqual(answer.status_code, 200, answer.text)
+        self.assertEqual(calls, ["stopped"])
+
     def test_routes_require_the_token(self):
+        self.assertEqual(self.client.post("/system/shutdown").status_code, 401)
         for method, path in (("GET", "/perception"), ("POST", "/perception/settings"), ("GET", "/perception/frame"), ("POST", "/perception/enroll"),
                              ("GET", "/music"), ("POST", "/music/control"), ("POST", "/music/login")):
             self.assertEqual(self.client.request(method, path).status_code, 401, path)
@@ -70,6 +78,11 @@ class PerceptionToolTests(unittest.IsolatedAsyncioTestCase):
 
         self.registry = builtin.registry(self.worker)
         self.loop = loop
+        from app import egress
+
+        hosts = set(egress.ALLOWED_HOSTS)
+        self.addCleanup(lambda: (egress.ALLOWED_HOSTS.clear(), egress.ALLOWED_HOSTS.update(hosts)))
+        self.worker.music.player.reset()
 
     async def run_tool(self, name, arguments, answer="ok"):
         model = Script(reply("", (name, arguments)), reply(answer))
@@ -96,7 +109,8 @@ class PerceptionToolTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_music_tools_when_off(self):
         self.assertIn("off", (await self.run_tool("music_status", {})).lower())
-        self.assertIn("off", (await self.run_tool("control_music", {"action": "pause"})).lower())
+        # With no Spotify app set up, the player says so plainly instead of pretending it worked.
+        self.assertIn("spotify app", (await self.run_tool("control_music", {"action": "pause"})).lower())
 
     def test_new_views_and_tools(self):
         views = self.registry.get("show").parameters["properties"]["view"]["enum"]
@@ -105,6 +119,8 @@ class PerceptionToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.registry.get("look").tier, "read")
         self.assertEqual(self.registry.get("music_status").tier, "read")
         self.assertEqual(self.registry.get("control_music").tier, "act")
+        self.assertEqual(self.registry.get("play_music").tier, "act")
+        self.assertEqual(self.registry.get("mood_music").tier, "act")
 
 
 if __name__ == "__main__":

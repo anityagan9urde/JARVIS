@@ -156,7 +156,7 @@ export type PerceptionState = {
   owner: boolean | null
   someone_else: boolean
   look: { x: number; y: number } | null
-  quality: { ok: boolean; issue: string | null } | null
+  quality: { ok: boolean; issue: string | null; dim?: boolean } | null
   mood: { state: string; label: string; reason: string; held_s: number; valence: number; arousal: number } | null
   calibration: number | null
   enrolled: boolean
@@ -208,7 +208,8 @@ export type HealthView = {
   keep_awake: boolean
   schedule: { start: string; end: string } | null
   alarm: { id: string; reason: string; text: string; since: number } | null
-  fall: { id: string; stage: 'confirming' | 'asking' | 'alarm'; question?: string; ask_id?: string; until?: number; detail: string } | null
+  fall: { id: string; stage: 'confirming' | 'asking' | 'alarm'; question?: string; ask_id?: string; until?: number; detail: string; source?: 'desk' | 'room'; trail?: string[]; seen?: boolean } | null
+  cameras?: { desk_covered: boolean; room_covered: boolean }
   nudges: { id: string; check: string; text: string; at: number }[]
   pulse: { bpm: number; quality: number; at: number } | null
   pulse_note: string
@@ -248,3 +249,57 @@ export type HealthLiveReply = {
   averages: HealthAverages
   watching: { running: boolean; paused: boolean; measuring: boolean }
 }
+
+export type RoomStatus = {
+  configured: boolean
+  host: string | null
+  username: string
+  has_password: boolean
+  password_warning: string | null
+  quality: 'low' | 'high'
+  personality: boolean
+  locked: boolean
+  quiet: { start: string; end: string } | null
+  quiet_now: boolean
+  views: string[]
+  looking_at: string
+  last_action: string
+  moves_left: number
+  watching: { running: boolean; paused: boolean; camera: string; face: boolean }
+  notes: { at: string; view: string; text: string }[]
+}
+
+export type PlayerEntry = { uri: string; title: string; detail: string; art: string | null }
+
+export type PlayerNow = {
+  title: string
+  artist: string
+  album: string
+  uri: string | null
+  art: string | null
+  playing: boolean
+  progress_ms: number
+  duration_ms: number
+  shuffle: boolean
+  volume: number | null
+  device: string | null
+  context: string | null
+}
+
+export type PlayerStatus = {
+  logged_in: boolean
+  login: { state: string; detail: string }
+  now: PlayerNow | null
+  problem: string
+  mood: {
+    enabled: boolean
+    running: boolean
+    choosing: boolean
+    pick: { title: string; artist: string; group: string; reason: string; uri: string } | null
+    mode: 'match' | 'lift' | null
+    message: string
+    kind: string
+  }
+}
+
+export type PlayerSearch = { tracks: PlayerEntry[]; playlists: PlayerEntry[]; albums: PlayerEntry[]; artists: PlayerEntry[] }

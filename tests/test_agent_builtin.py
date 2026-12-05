@@ -134,7 +134,7 @@ class BuiltinTests(unittest.IsolatedAsyncioTestCase):
             "list_tasks": "read", "create_task": "act", "complete_task": "act", "delete_task": "review", "create_goal": "act",
             "schedule_mission": "act", "remember": "act", "recall": "read", "forget": "review", "list_skills": "read",
             "load_skill": "read", "read_result": "read", "system_stats": "read", "update_todos": "act",
-            "spawn_helper": "act", "speak": "client", "set_output_device": "client", "show": "client", "get_weather": "read", "look": "read", "music_status": "read", "control_music": "act", "health_status": "read", "keep_me_awake": "act",
+            "spawn_helper": "act", "speak": "client", "set_output_device": "client", "show": "client", "get_weather": "read", "look": "read", "music_status": "read", "control_music": "act", "play_music": "act", "mood_music": "act", "health_status": "read", "keep_me_awake": "act", "express": "act", "turn_camera": "act", "room_notes": "read", "move_camera": "act", "save_camera_view": "act", "watch_room": "act", "camera_status": "read",
         }
         self.assertEqual({name: self.registry.get(name).tier for name in self.registry.names()}, expected)
         for schema in self.registry.schemas():
