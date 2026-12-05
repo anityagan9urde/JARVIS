@@ -2,7 +2,7 @@
 
 Turn off watching in JARVIS first: only one program can hold the webcam. Run with JARVIS's Python:
 
-    .venv312\\Scripts\\python.exe experiments\\gestures\\run.py practice [--select pointer|steps] [--camera N]
+    .venv312\\Scripts\\python.exe experiments\\gestures\\run.py practice [--only swipe|volume|window] [--select pointer|steps] [--camera N]
                                                                 [--set name=value ...] [--record FILE]
     .venv312\\Scripts\\python.exe experiments\\gestures\\run.py watch --minutes N [--camera N]
                                                                 [--set name=value ...] [--record FILE]
@@ -57,6 +57,8 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("mode", choices=("practice", "watch"))
     parser.add_argument("--select", choices=("pointer", "steps"), default=None, help="how the bunch moves the selection")
     parser.add_argument("--minutes", type=float, default=None, help="watch mode: how long")
+    parser.add_argument("--only", choices=("swipe", "volume", "window"), default=None,
+                        help="practice: only this gesture")
     parser.add_argument("--camera", type=int, default=None, help="camera index (default: the first live one)")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--record", type=Path, default=None)
@@ -204,7 +206,7 @@ def main(argv: list[str] | None = None) -> int:
     logged: list[Logged] = []
     recent: list[str] = []
     scores: list[dict] = []
-    trials = practice_trials() if args.mode == "practice" else []
+    trials = practice_trials(only=args.only) if args.mode == "practice" else []
     trial_index, trial_start, resting_until = 0, None, time.monotonic() + BREAK_S
     began = time.monotonic()
     ends = began + args.minutes * 60 if args.mode == "watch" else None

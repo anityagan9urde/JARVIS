@@ -95,3 +95,15 @@ class SummaryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RoundThreeTests(unittest.TestCase):
+    def test_window_trials_get_twelve_seconds(self):
+        for trial in PRACTICE:
+            want = 12.0 if trial.expect[0] == "taskview_open" else 6.0
+            self.assertEqual(trial.timeout_s, want, trial.prompt)
+
+    def test_only_one_group(self):
+        trials = practice_trials(random.Random(2), only="window")
+        self.assertEqual(len(trials), 15)
+        self.assertTrue(all(t.expect[0] == "taskview_open" for t in trials))

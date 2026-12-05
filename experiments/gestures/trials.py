@@ -37,13 +37,15 @@ PRACTICE: list[Trial] = (
     + [Trial("Swipe to your RIGHT for the previous song", ["previous"])] * 10
     + [Trial("Pinch and raise: volume UP three steps", ["volume_up"] * 3)] * 5
     + [Trial("Pinch and lower: volume DOWN three steps", ["volume_down"] * 3)] * 5
-    + [Trial("Open Task View, move, and open your hand to PICK a window", ["taskview_open", "pick"])] * 10
-    + [Trial("Open Task View, then drop your hand to CANCEL", ["taskview_open", "cancel"])] * 5
+    # The window switch has five parts and a choice to make, so it gets twice as long.
+    + [Trial("Open Task View, move, and open your hand to PICK a window", ["taskview_open", "pick"], 12.0)] * 10
+    + [Trial("Open Task View, then drop your hand to CANCEL", ["taskview_open", "cancel"], 12.0)] * 5
 )
 
 
-def practice_trials(rng: random.Random | None = None) -> list[Trial]:
-    trials = list(PRACTICE)
+def practice_trials(rng: random.Random | None = None, only: str | None = None) -> list[Trial]:
+    """The practice set, shuffled; `only` keeps one group: swipe, volume or window."""
+    trials = [t for t in PRACTICE if only is None or group_of(t.expect[0]) == only]
     (rng or random).shuffle(trials)
     return trials
 
