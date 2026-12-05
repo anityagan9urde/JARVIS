@@ -233,3 +233,41 @@ class WindowSwitchTests(unittest.TestCase):
             if not seen or seen[-1] != reader.state:
                 seen.append(reader.state)
         self.assertEqual(seen, ["idle", "palm", "bunched", "taskview", "idle"])
+
+
+class ReviewFixTests(unittest.TestCase):
+    def test_two_hands_flipping_make_no_swipe(self):       # Review Focus 5, swipes
+        frames = []
+        for i, t in enumerate(frames_between(0.0, 1.0)):
+            frames.append((open_hand(0.25 if i % 2 else 0.75, 0.4, SCALE), True, t))
+        self.assertEqual(kinds(frames), [])
+
+    def test_hand_switch_makes_no_volume_steps(self):      # Review Focus 5, volume
+        frames = pinch_frames(dy=0.0, seconds=0.3)
+        frames += [(pinch(0.5, 0.7, SCALE), True, t) for t in frames_between(0.3 + 1 / FPS, 1.0)]
+        self.assertEqual(kinds(frames), [])
+
+    def test_face_miss_during_palm_still_switches(self):   # face needed to start, not to carry on
+        frames = window_switch(end="open")
+        frames = [(h, False if 0.25 <= t < 0.5 else f, t) for h, f, t in frames]
+        self.assertIn("taskview_open", kinds(frames))
+
+    def test_short_face_miss_during_palm_hold_does_not_reset(self):
+        frames = [(h, False if 0.1 <= t < 0.2 else f, t) for h, f, t in window_switch(end="open")]
+        self.assertIn("taskview_open", kinds(frames))
+
+    def test_abort_cancels_an_open_taskview_once(self):
+        reader = Reader()
+        frames = window_switch(end="open")
+        cut = next(i for i, (h, f, t) in enumerate(frames) if t > 1.0)
+        events = feed(reader, frames[:cut])
+        self.assertEqual(reader.state, "taskview")
+        self.assertEqual([e.kind for e in reader.abort(1.05)], ["cancel"])
+        self.assertEqual(reader.state, "idle")
+        self.assertEqual(reader.abort(1.1), [])
+
+    def test_abort_outside_taskview_sends_nothing(self):
+        reader = Reader()
+        feed(reader, pinch_move(dy=0.0, seconds=0.2))
+        self.assertEqual(reader.abort(0.3), [])
+        self.assertEqual(reader.state, "idle")

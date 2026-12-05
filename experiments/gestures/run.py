@@ -41,6 +41,7 @@ from shapes import Hand, is_bunch, is_open, is_pinch, largest  # noqa: E402
 from trials import Logged, practice_trials, report, score_trial, summarise  # noqa: E402
 
 FACE_EVERY_S = 0.25
+MAX_READ_FAILURES = 60   # about two seconds of failed camera reads in a row, and the run stops
 BREAK_S = 2.0
 WINDOW = "JARVIS gestures"
 # MediaPipe's hand skeleton, for drawing.
@@ -179,22 +180,34 @@ def main(argv: list[str] | None = None) -> int:
     began = time.monotonic()
     ends = began + args.minutes * 60 if args.mode == "watch" else None
     frames, fps, fps_t = 0, 0.0, began
+    failures = 0
+
+    def act(events, t):
+        nonlocal recent
+        for event in events:
+            said = actions.handle(event)
+            logged.append(Logged(event, frame_t=t, sent_t=time.monotonic()))
+            if said:
+                recent = (recent + [f"{event.kind}: {said}"])[-5:]
 
     try:
         while True:
             frame, t, raw_hands, face = seeing.read()
             if frame is None:
+                # No picture: the hand counts as gone, so an open Task View still gets its cancel.
+                act(reader.update(None, face, t), t)
+                failures += 1
+                if failures >= MAX_READ_FAILURES or cv2.waitKey(30) & 0xFF == ord("q"):
+                    print("The webcam stopped sending pictures.")
+                    break
                 continue
+            failures = 0
             hands = [Hand.from_raw(raw) for raw in raw_hands]
             hand = largest(hands)
             followed_raw = raw_hands[hands.index(hand)] if hand is not None else None
             if record:
                 record.write(json.dumps({"t": round(t, 4), "face": face, "hands": raw_hands}) + "\n")
-            for event in reader.update(hand, face, t):
-                said = actions.handle(event)
-                logged.append(Logged(event, frame_t=t, sent_t=time.monotonic()))
-                if said:
-                    recent = (recent + [f"{event.kind}: {said}"])[-5:]
+            act(reader.update(hand, face, t), t)
 
             frames += 1
             if t - fps_t >= 1.0:
@@ -213,6 +226,7 @@ def main(argv: list[str] | None = None) -> int:
                     prompt = f"{trial_index + 1}/{len(trials)}: {trial.prompt}"
                     result = score_trial(trial, logged, trial_start)
                     if result["recognised"] or t - trial_start > trial.timeout_s:
+                        act(reader.abort(t), t)   # never carry a half-done gesture into the break
                         scores.append({**result, "prompt": trial.prompt})
                         recent = (recent + [f"{'OK' if result['recognised'] else 'MISSED'}: {trial.prompt}"])[-5:]
                         trial_index, trial_start, resting_until = trial_index + 1, None, t + BREAK_S
@@ -227,7 +241,10 @@ def main(argv: list[str] | None = None) -> int:
             if draw(cv2, frame, raw_hands, followed_raw, lines, prompt) == ord("q"):
                 break
     finally:
-        seeing.close()
+        try:
+            act(reader.abort(time.monotonic()), time.monotonic())   # never leave Task View open
+        finally:
+            seeing.close()
         cv2.destroyAllWindows()
         if record:
             record.close()

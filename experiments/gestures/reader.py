@@ -78,6 +78,8 @@ class Reader:
         self._open_since: float | None = None
         self._last_seen = 0.0               # last frame with a hand, for lost_s
         self._last_open = 0.0
+        self._last_face = -1e9              # a face miss shorter than lost_s still counts as a face
+        self._volume_prev = (0.0, 0.0)
         self._volume_anchor = 0.0
         self._volume_began = 0.0
         self._volume_last = -1e9
@@ -90,6 +92,9 @@ class Reader:
     # ------------------------------------------------------------------ frame in, events out
 
     def update(self, hand: Hand | None, face: bool, t: float) -> list[Event]:
+        if face:
+            self._last_face = t
+        face = t - self._last_face < self.settings.lost_s
         if self.state == "volume":
             return self._volume(hand, t)
         if self.state == "bunched":
@@ -110,13 +115,14 @@ class Reader:
                 return []
             if (hand is None or not (is_open(hand) or is_pinch(hand))) and t - self._last_open < s.lost_s:
                 return []                    # a dropped frame, or the fingers on their way to a bunch
-        if hand is None or not face:
+        if hand is None or (not face and self.state != "palm"):   # a held palm no longer needs the face
             self._reset_idle()
             return []
         if is_pinch(hand):
             self._reset_idle()
             self.state = "volume"
             self._volume_anchor = centre(hand)[1]
+            self._volume_prev = centre(hand)
             self._volume_began = t
             self._volume_last = -1e9
             return []
@@ -138,6 +144,8 @@ class Reader:
     def _swipe_step(self, hand: Hand, t: float) -> list[Event]:
         s = self.settings
         x, y = centre(hand)
+        if self._swipe and math.dist((x, y), self._swipe[-1][1:]) > s.jump:
+            self._swipe.clear()              # another hand, not a movement
         self._swipe.append((t, x, y))
         while self._swipe and t - self._swipe[0][0] > s.swipe_max_s:
             self._swipe.popleft()
@@ -159,7 +167,13 @@ class Reader:
         if hand is None or not is_pinch(hand):
             self._end(t)
             return []
-        y = centre(hand)[1]
+        here = centre(hand)
+        y = here[1]
+        jumped = math.dist(here, self._volume_prev) > s.jump
+        self._volume_prev = here
+        if jumped:                           # another hand, not a movement
+            self._volume_anchor = y
+            return []
         moved = self._volume_anchor - y            # y grows downward: a rise is positive
         if abs(moved) + EPS < s.volume_step or t - self._volume_last < 1.0 / s.volume_max_rate - EPS:
             return []
@@ -241,6 +255,15 @@ class Reader:
         return [Event("step", t, {"direction": direction, "began": t})]
 
     # ------------------------------------------------------------------ the end of a volume or window gesture
+
+    def abort(self, t: float) -> list[Event]:
+        """Stop whatever is in progress, as when the script stops: an open Task View gets its cancel."""
+        was = self.state
+        if was in ("idle", "palm"):
+            self._reset_idle()
+            return []
+        self._end(t)
+        return [Event("cancel", t, {"began": self._bunch_t})] if was == "taskview" else []
 
     def _end(self, t: float) -> None:
         self._reset_idle()
