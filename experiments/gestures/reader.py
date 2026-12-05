@@ -37,6 +37,7 @@ class Settings:
     swipe_max_s: float = 0.25       # ...within this time: a short, quick flick
     swipe_flatness: float = 0.5     # |dy| <= this x |dx|
     swipe_cooldown_s: float = 0.8   # after a swipe, before the next
+    swipe_confirm_s: float = 0.15   # a swipe waits this long: a bigger move back means it was a wind-up
     quiet_after_s: float = 1.0      # swipes ignored this long after a volume or window gesture ends
     volume_step: float = 0.04       # frame heights of vertical movement per step
     volume_max_rate: float = 8.0    # steps per second, at most
@@ -89,6 +90,7 @@ class Reader:
         self._smooth = (0.0, 0.0)
         self._open_y = 0.0
         self._dropping = False
+        self._pending: dict | None = None   # a swipe waiting for swipe_confirm_s
 
     # ------------------------------------------------------------------ frame in, events out
 
@@ -96,13 +98,14 @@ class Reader:
         if face:
             self._last_face = t
         face = t - self._last_face < self.settings.face_recent_s
+        settled = self._settle(hand, t)
         if self.state == "volume":
-            return self._volume(hand, t)
+            return settled + self._volume(hand, t)
         if self.state == "bunched":
-            return self._bunched(hand, t)
+            return settled + self._bunched(hand, t)
         if self.state == "taskview":
-            return self._taskview(hand, t)
-        return self._idle(hand, face, t)
+            return settled + self._taskview(hand, t)
+        return settled + self._idle(hand, face, t)
 
     # ------------------------------------------------------------------ idle and palm: swipes, and starts
 
@@ -114,8 +117,9 @@ class Reader:
             if hand is not None and is_bunch(hand):
                 self._start_bunch(hand, t)
                 return []
-            if (hand is None or not (is_open(hand) or is_pinch(hand))) and t - self._last_open < s.lost_s:
-                return []                    # a dropped frame, or the fingers on their way to a bunch
+        if (hand is None or not (is_open(hand) or is_pinch(hand) or is_bunch(hand))) and t - self._last_open < s.lost_s:
+            # A dropped or blurred frame, or the fingers on their way to a bunch: a fast swipe often looks like this.
+            return [] if hand is None else self._swipe_step(hand, t, opened=False)
         if hand is None or (not face and self.state != "palm"):   # a held palm no longer needs the face
             self._reset_idle()
             return []
@@ -142,24 +146,55 @@ class Reader:
         self._open_since = None
         self._swipe.clear()
 
-    def _swipe_step(self, hand: Hand, t: float) -> list[Event]:
+    def _jumped(self, a, b, dt: float) -> bool:
+        """Too far for the time between: another hand, not a movement. A frame allows `jump`; longer gaps allow more."""
+        return math.dist(a, b) > self.settings.jump * max(1.0, dt * 30.0)
+
+    def _swipe_step(self, hand: Hand, t: float, opened: bool = True) -> list[Event]:
         s = self.settings
         x, y = centre(hand)
-        if self._swipe and math.dist((x, y), self._swipe[-1][1:]) > s.jump:
-            self._swipe.clear()              # another hand, not a movement
-        self._swipe.append((t, x, y))
+        if self._swipe and self._jumped((x, y), self._swipe[-1][1:3], t - self._swipe[-1][0]):
+            self._swipe.clear()
+        self._swipe.append((t, x, y, opened))
         while self._swipe and t - self._swipe[0][0] > s.swipe_max_s:
             self._swipe.popleft()
-        if t < self._next_swipe:
+        if t < self._next_swipe or self._pending is not None:
             return []
-        for began, x0, y0 in self._swipe:
+        for began, x0, y0, was_open in self._swipe:
             dx, dy = x - x0, y - y0
-            if abs(dx) >= s.swipe_travel * size(hand) and abs(dy) <= s.swipe_flatness * abs(dx):
+            if was_open and abs(dx) >= s.swipe_travel * size(hand) and abs(dy) <= s.swipe_flatness * abs(dx):
                 self._swipe.clear()
-                self._next_swipe = t + s.swipe_cooldown_s
                 # The owner's left is smaller x: a move to the left is the next song.
-                return [Event("next" if dx < 0 else "previous", t, {"began": began})]
+                self._pending = {"kind": "next" if dx < 0 else "previous", "t": t, "began": began,
+                                 "travel": abs(dx), "sign": -1 if dx < 0 else 1, "extreme": x, "extreme_t": t,
+                                 "last": (x, y), "last_t": t}
+                return []
         return []
+
+    def _settle(self, hand: Hand | None, t: float) -> list[Event]:
+        """Fire a waiting swipe, or its opposite if the hand has since moved back further: that was a wind-up."""
+        p, s = self._pending, self.settings
+        if p is None:
+            return []
+        if hand is not None:                           # any shape: a fast hand blurs
+            here = centre(hand)
+            x = here[0]
+            if not self._jumped(here, p["last"], t - p["last_t"]):
+                p["last"], p["last_t"] = here, t
+                if (x - p["extreme"]) * p["sign"] > 0:
+                    p["extreme"], p["extreme_t"] = x, t
+                back = (p["extreme"] - x) * p["sign"]
+                if back >= max(s.swipe_travel * size(hand), p["travel"]):
+                    return self._fire("previous" if p["kind"] == "next" else "next", t, p["extreme_t"])
+        if t - p["t"] >= s.swipe_confirm_s - EPS:
+            return self._fire(p["kind"], t, p["began"])
+        return []
+
+    def _fire(self, kind: str, t: float, began: float) -> list[Event]:
+        self._pending = None
+        self._swipe.clear()
+        self._next_swipe = t + self.settings.swipe_cooldown_s
+        return [Event(kind, t, {"began": began})]
 
     # ------------------------------------------------------------------ volume: pinch and slide
 
@@ -271,6 +306,7 @@ class Reader:
 
     def abort(self, t: float) -> list[Event]:
         """Stop whatever is in progress, as when the script stops: an open Task View gets its cancel."""
+        self._pending = None
         was = self.state
         if was in ("idle", "palm"):
             self._reset_idle()

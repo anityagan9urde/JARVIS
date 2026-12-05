@@ -1,6 +1,6 @@
 import unittest
 
-from fake_hands import bunch, open_hand, pinch
+from fake_hands import bunch, fist, open_hand, pinch
 from reader import Event, Reader, Settings
 
 FPS = 30.0
@@ -33,6 +33,12 @@ def swipe(from_x, to_x, seconds, dy=0.0, face=True, start=0.0):
         k = (t - start) / seconds
         out.append((open_hand(from_x + (to_x - from_x) * k, 0.4 + dy * k, SCALE), face, t))
     return out
+
+
+def held(frames, seconds=0.25):
+    """The hand stays where the frames left it for a moment, as a real hand does after a flick."""
+    hand, face, t = frames[-1]
+    return frames + [(hand, face, t + i / FPS) for i in range(1, round(seconds * FPS) + 1)]
 
 
 def pinch_frames(dy, seconds, start=0.0, face=True, face_after=None):
@@ -286,10 +292,10 @@ class RoundTwoTests(unittest.TestCase):
         self.assertEqual(kinds(frames), [])
 
     def test_small_flick_is_a_swipe(self):                 # about one hand width is enough
-        self.assertEqual(kinds(swipe(from_x=0.55, to_x=0.37, seconds=0.2)), ["next"])
+        self.assertEqual(kinds(held(swipe(from_x=0.55, to_x=0.37, seconds=0.2))), ["next"])
 
     def test_small_flick_scales_with_hand_size(self):      # the same flick from a hand far away is smaller in the frame
-        frames = [(open_hand(0.55 - 0.09 * (t / 0.2), 0.4, 0.1), True, t) for t in frames_between(0.0, 0.2)]
+        frames = held([(open_hand(0.55 - 0.09 * (t / 0.2), 0.4, 0.1), True, t) for t in frames_between(0.0, 0.2)])
         self.assertEqual(kinds(frames), ["next"])
 
     def test_tiny_jitter_is_not_a_swipe(self):
@@ -332,5 +338,45 @@ class RoundFiveTests(unittest.TestCase):
         self.assertIn("taskview_open", k)
 
     def test_half_hand_flick_is_a_swipe(self):            # shorter distance for songs
-        self.assertEqual(kinds(swipe(from_x=0.55, to_x=0.43, seconds=0.15)), ["next"])
-        self.assertEqual(kinds(swipe(from_x=0.43, to_x=0.55, seconds=0.15)), ["previous"])
+        self.assertEqual(kinds(held(swipe(from_x=0.55, to_x=0.43, seconds=0.15))), ["next"])
+        self.assertEqual(kinds(held(swipe(from_x=0.43, to_x=0.55, seconds=0.15))), ["previous"])
+
+
+class WindUpTests(unittest.TestCase):
+    def wind_up(self, first_to, then_to):
+        frames = swipe(0.55, first_to, 0.08)
+        return frames + swipe(first_to, then_to, 0.2, start=0.08 + 1 / FPS)
+
+    def test_wind_up_left_then_swipe_right_is_previous(self):   # the stolen swipes of the full session
+        self.assertEqual(kinds(self.wind_up(0.44, 0.75)), ["previous"])
+
+    def test_wind_up_right_then_swipe_left_is_next(self):
+        self.assertEqual(kinds(self.wind_up(0.66, 0.35)), ["next"])
+
+    def test_small_return_after_a_swipe_keeps_it(self):          # drifting back a little is not a wind-up
+        self.assertEqual(kinds(self.wind_up(0.40, 0.44)), ["next"])
+
+    def test_swipe_waits_for_confirmation(self):
+        events = feed(Reader(), swipe(0.55, 0.43, 0.1) + [(open_hand(0.43, 0.4, SCALE), True, 0.1 + i / FPS) for i in range(1, 15)])
+        self.assertEqual([e.kind for e in events], ["next"])
+        self.assertGreaterEqual(events[0].t - events[0].detail["began"], Settings().swipe_confirm_s)
+
+
+class FastStrokeTests(unittest.TestCase):
+    def stroke(self, gap_maker):
+        """Open hand at 0.45, a fast stroke to 0.8 in 0.2 s whose middle frames are lost or blurred, then held."""
+        frames = [(open_hand(0.45, 0.4, SCALE), True, t) for t in frames_between(0.0, 0.1)]
+        for i, t in enumerate(frames_between(0.1 + 1 / FPS, 0.2)):
+            x = 0.45 + 0.35 * (i + 1) / 7
+            frames.append((gap_maker(x) if 1 <= i <= 4 else open_hand(x, 0.4, SCALE), True, t))
+        return held(frames)
+
+    def test_fast_swipe_with_lost_frames_counts(self):       # the tracker drops a fast hand for a few frames
+        self.assertEqual(kinds(self.stroke(lambda x: None)), ["previous"])
+
+    def test_fast_swipe_with_blurred_frames_counts(self):    # or reads it as no shape
+        self.assertEqual(kinds(self.stroke(lambda x: fist(x, 0.4, SCALE))), ["previous"])
+
+    def test_fast_fist_is_not_a_swipe(self):
+        frames = held([(fist(0.45 + 0.35 * t / 0.2, 0.4, SCALE), True, t) for t in frames_between(0.0, 0.2)])
+        self.assertEqual(kinds(frames), [])
