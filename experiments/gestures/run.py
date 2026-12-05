@@ -284,7 +284,8 @@ def main(argv: list[str] | None = None) -> int:
             record.close()
 
     seconds = time.monotonic() - began
-    watch = {"seconds": seconds, "events": [item.event for item in logged]} if args.mode in ("watch", "live") else None
+    # In live mode nothing is known about intent, so its gestures are counted, not scored as accidents.
+    watch = {"seconds": seconds, "events": [item.event for item in logged]} if args.mode == "watch" else None
     summary = summarise(scores, watch)
     out = HERE / "results" / f"{args.mode}-{time.strftime('%Y%m%d-%H%M')}.json"
     out.parent.mkdir(exist_ok=True)
@@ -297,7 +298,14 @@ def main(argv: list[str] | None = None) -> int:
                     "latency_s": round(i.sent_t - i.frame_t, 4)} for i in logged if i.event.kind != "point"],
         "summary": summary,
     }, indent=2), encoding="utf-8")
-    print(report(summary))
+    if args.mode == "live":
+        counts: dict[str, int] = {}
+        for item in logged:
+            if item.event.kind != "point":
+                counts[item.event.kind] = counts.get(item.event.kind, 0) + 1
+        print(f"Live for {seconds / 60:.0f} min: " + (", ".join(f"{k} {n}" for k, n in sorted(counts.items())) or "no gestures"))
+    else:
+        print(report(summary))
     print(f"Saved {out}")
     return 0
 
