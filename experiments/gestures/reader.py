@@ -33,7 +33,7 @@ class Event:
 
 @dataclass(frozen=True)
 class Settings:
-    swipe_travel: float = 0.35      # x travel (frame widths) of an open hand
+    swipe_travel: float = 0.8       # x travel of an open hand, in hand sizes (wrist to middle knuckle)
     swipe_max_s: float = 0.45       # ...within this time
     swipe_flatness: float = 0.5     # |dy| <= this x |dx|
     swipe_cooldown_s: float = 0.8   # after a swipe, before the next
@@ -41,13 +41,15 @@ class Settings:
     volume_step: float = 0.04       # frame heights of vertical movement per step
     volume_max_rate: float = 8.0    # steps per second, at most
     lost_s: float = 0.3             # hand missing this long counts as gone
+    face_recent_s: float = 2.0      # a face seen this recently counts (a raised palm can hide it)
     select: str = "pointer"         # "pointer" or "steps"
     palm_hold_s: float = 0.2        # an open palm held this long arms the window gesture
     pull_back: float = 0.85         # Task View opens when the bunch shrinks to this x its size
     pull_back_s: float = 0.6        # ...within this time of bunching
     pick_hold_s: float = 0.15       # an open hand must hold this long to pick
     nudge: float = 0.08             # steps way: displacement (frame units) for one arrow
-    smoothing: float = 0.4          # pointer way: weight of the new position
+    smoothing: float = 0.6          # pointer way: weight of the new position
+    reach: float = 0.15             # pointer way: hand travel (frame units) from the start to the screen edge
     jump: float = 0.2               # a centre move larger than this in one frame resets the anchor
 
     @classmethod
@@ -62,11 +64,6 @@ class Settings:
         if changes.get("select", base.select) not in ("pointer", "steps"):
             raise ValueError("select must be pointer or steps")
         return replace(base, **changes)
-
-
-def _box(v: float) -> float:
-    """The inner box [0.2, 0.8] of the frame, mapped to 0..1 and clamped."""
-    return min(1.0, max(0.0, (v - 0.2) / 0.6))
 
 
 class Reader:
@@ -94,7 +91,7 @@ class Reader:
     def update(self, hand: Hand | None, face: bool, t: float) -> list[Event]:
         if face:
             self._last_face = t
-        face = t - self._last_face < self.settings.lost_s
+        face = t - self._last_face < self.settings.face_recent_s
         if self.state == "volume":
             return self._volume(hand, t)
         if self.state == "bunched":
@@ -153,7 +150,7 @@ class Reader:
             return []
         for began, x0, y0 in self._swipe:
             dx, dy = x - x0, y - y0
-            if abs(dx) >= s.swipe_travel and abs(dy) <= s.swipe_flatness * abs(dx):
+            if abs(dx) >= s.swipe_travel * size(hand) and abs(dy) <= s.swipe_flatness * abs(dx):
                 self._swipe.clear()
                 self._next_swipe = t + s.swipe_cooldown_s
                 # The owner's left is smaller x: a move to the left is the next song.
@@ -226,7 +223,7 @@ class Reader:
             if t - self._open_since >= s.pick_hold_s - EPS:
                 detail = {"began": self._bunch_t}
                 if s.select == "pointer":
-                    detail.update(x=_box(self._smooth[0]), y=_box(self._smooth[1]))
+                    detail.update(zip(("x", "y"), self._screen()))
                 self._end(t)
                 return [Event("pick", t, detail)]
             return []
@@ -241,7 +238,8 @@ class Reader:
         if s.select == "pointer":
             a = s.smoothing
             self._smooth = (self._smooth[0] + a * (here[0] - self._smooth[0]), self._smooth[1] + a * (here[1] - self._smooth[1]))
-            return [Event("point", t, {"x": _box(self._smooth[0]), "y": _box(self._smooth[1])})]
+            x, y = self._screen()
+            return [Event("point", t, {"x": x, "y": y})]
         dx, dy = here[0] - self._anchor[0], here[1] - self._anchor[1]
         if max(abs(dx), abs(dy)) + EPS < s.nudge:
             return []
@@ -253,6 +251,14 @@ class Reader:
             direction = "down" if dy > 0 else "up"
             self._anchor = (here[0], self._anchor[1] + math.copysign(s.nudge, dy))
         return [Event("step", t, {"direction": direction, "began": t})]
+
+    def _screen(self) -> tuple[float, float]:
+        """Pointer way: the smoothed bunch around where Task View opened, mapped to the screen (0..1), clamped.
+
+        The pointer starts in the middle; `reach` of hand travel takes it to an edge, so small moves cover the screen.
+        """
+        r = 2 * self.settings.reach
+        return tuple(min(1.0, max(0.0, 0.5 + (v - a) / r)) for v, a in zip(self._smooth, self._anchor))
 
     # ------------------------------------------------------------------ the end of a volume or window gesture
 

@@ -17,7 +17,9 @@ The gestures:
   songs          swipe an open hand to your LEFT for the next song, to your RIGHT for the previous one.
   volume         pinch thumb and index (other fingers open), move up or down; open the hand to stop.
 
---set changes a threshold for this run, e.g. --set swipe_travel=0.3 --set pull_back=0.9 (see reader.Settings).
+--set changes a threshold for this run, e.g. --set swipe_travel=1.0 --set pull_back=0.9 (see reader.Settings).
+Without --camera, the first camera whose picture is actually changing is used (a virtual camera's
+placeholder image, such as Elgato's, is skipped).
 --record writes the hand landmarks of every frame (never pixels) as JSON lines, for later tests.
 Results are saved in experiments/gestures/results/. Press q in the preview to stop early.
 """
@@ -55,7 +57,7 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("mode", choices=("practice", "watch"))
     parser.add_argument("--select", choices=("pointer", "steps"), default=None, help="how the bunch moves the selection")
     parser.add_argument("--minutes", type=float, default=None, help="watch mode: how long")
-    parser.add_argument("--camera", type=int, default=0)
+    parser.add_argument("--camera", type=int, default=None, help="camera index (default: the first live one)")
     parser.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     parser.add_argument("--record", type=Path, default=None)
     args = parser.parse_args(argv)
@@ -84,15 +86,42 @@ def model_file(name: str, file: str) -> str:
     return str(models.path(name) / file)
 
 
+def live_camera(cv2, tries: int = 5) -> int | None:
+    """The first camera index whose picture changes from frame to frame. A virtual camera's placeholder does not."""
+    import numpy as np
+
+    for index in range(tries):
+        capture = cv2.VideoCapture(index, cv2.CAP_DSHOW)
+        try:
+            if not capture.isOpened():
+                continue
+            frames = []
+            for _ in range(10):
+                ok, frame = capture.read()
+                if ok:
+                    frames.append(cv2.cvtColor(cv2.resize(frame, (160, 120)), cv2.COLOR_BGR2GRAY).astype(np.float32))
+                time.sleep(0.05)
+            if len(frames) > 1 and max(float(np.abs(a - b).mean()) for a, b in zip(frames, frames[1:])) > 0.5:
+                return index
+        finally:
+            capture.release()
+    return None
+
+
 class Seeing:
     """The webcam and the two MediaPipe models. Frames stay in here."""
 
-    def __init__(self, camera: int):
+    def __init__(self, camera: int | None):
         import cv2
         import mediapipe as mp
         from mediapipe.tasks.python import BaseOptions, vision
 
         self.cv2, self.mp = cv2, mp
+        if camera is None:
+            camera = live_camera(cv2)
+            if camera is None:
+                raise RuntimeError("No camera is sending a live picture. Turn off watching in JARVIS and try again.")
+        print(f"Using camera {camera}")
         self.capture = cv2.VideoCapture(camera, cv2.CAP_DSHOW)
         if not self.capture.isOpened() or not self.capture.read()[0]:
             raise RuntimeError("The webcam is busy or missing. Turn off watching in JARVIS and try again.")

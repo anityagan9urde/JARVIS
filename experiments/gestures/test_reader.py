@@ -271,3 +271,35 @@ class ReviewFixTests(unittest.TestCase):
         feed(reader, pinch_move(dy=0.0, seconds=0.2))
         self.assertEqual(reader.abort(0.3), [])
         self.assertEqual(reader.state, "idle")
+
+
+class RoundTwoTests(unittest.TestCase):
+    def test_palm_hiding_the_face_still_switches(self):   # close up, the raised palm covers the face
+        frames = [(None, True, 0.0)] + [(h, False, t + 0.5) for h, f, t in window_switch(end="open")]
+        self.assertIn("taskview_open", kinds(frames))
+
+    def test_face_gone_long_ago_starts_nothing(self):
+        frames = [(open_hand(0.5, 0.4, SCALE), True, 0.0)]
+        frames += [(h, False, t + 3.0) for h, f, t in swipe(0.75, 0.25, 0.3)]
+        self.assertEqual(kinds(frames), [])
+
+    def test_small_flick_is_a_swipe(self):                 # about one hand width is enough
+        self.assertEqual(kinds(swipe(from_x=0.55, to_x=0.37, seconds=0.2)), ["next"])
+
+    def test_small_flick_scales_with_hand_size(self):      # the same flick from a hand far away is smaller in the frame
+        frames = [(open_hand(0.55 - 0.09 * (t / 0.2), 0.4, 0.1), True, t) for t in frames_between(0.0, 0.2)]
+        self.assertEqual(kinds(frames), ["next"])
+
+    def test_tiny_jitter_is_not_a_swipe(self):
+        self.assertEqual(kinds(swipe(from_x=0.55, to_x=0.48, seconds=0.2)), [])
+
+    def test_small_move_reaches_the_screen_edge(self):     # pointer: small hand moves cover the screen
+        events = feed(Reader(), window_switch(move_to=(0.5 + 0.16, 0.5), end="open"))
+        last = [e for e in events if e.kind == "point"][-1]
+        self.assertGreater(last.detail["x"], 0.97)
+        self.assertAlmostEqual(last.detail["y"], 0.5, delta=0.05)
+
+    def test_pointer_starts_in_the_middle(self):
+        events = feed(Reader(), window_switch(move_to=(0.5, 0.5), end="open"))
+        first = [e for e in events if e.kind == "point"][0]
+        self.assertAlmostEqual(first.detail["x"], 0.5, delta=0.02)
