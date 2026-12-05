@@ -2,7 +2,7 @@
 
 Call `update(hand, face, t)` once per frame with the followed hand (or None), whether a face is in view, and the
 frame's time in seconds. Everything is timed by `t`, never by counting frames, so a slow frame rate changes nothing.
-A face is needed to start a gesture, not to carry one on. So is arming: an open palm held still and raised for
+A face is needed to start a gesture, not to carry one on. So is arming: an open palm (or a pinch) held still and raised for
 arm_hold_s arms gestures for armed_s, and every gesture event extends it. Hands moving about at the desk never arm.
 
 Events:
@@ -55,10 +55,10 @@ class Settings:
     smoothing: float = 0.6          # pointer way: weight of the new position
     reach: float = 0.15             # pointer way: hand travel (frame units) from the start to the screen edge
     jump: float = 0.2               # a centre move larger than this in one frame resets the anchor
-    arm_hold_s: float = 0.35        # a raised open palm held still this long arms gestures; 0 turns arming off
+    arm_hold_s: float = 0.2         # a raised open palm or pinch held still this long arms gestures; 0 turns arming off
     arm_still: float = 0.15         # ...moving no more than this (hand sizes) while held
     arm_max_y: float = 0.7          # ...with its fingertips' centre above this (frame heights, 0 is the top)
-    armed_s: float = 3.0            # armed this long after arming or after the last gesture event
+    armed_s: float = 5.0            # armed this long after arming or after the last gesture event
 
     @classmethod
     def with_overrides(cls, pairs: dict[str, str]) -> "Settings":
@@ -123,7 +123,7 @@ class Reader:
 
     def _track_arming(self, hand: Hand | None, t: float) -> None:
         s = self.settings
-        if hand is None or not is_open(hand) or centre(hand)[1] > s.arm_max_y:
+        if hand is None or not (is_open(hand) or is_pinch(hand)) or centre(hand)[1] > s.arm_max_y:
             self._arm_from = None
             return
         here = centre(hand)

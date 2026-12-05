@@ -426,7 +426,7 @@ class ArmTests(unittest.TestCase):
         self.assertEqual(armed_kinds(held(then(low, flick))), [])
 
     def test_arming_runs_out(self):
-        away = [(None, True, t) for t in frames_between(0.0, 3.5)]
+        away = [(None, True, t) for t in frames_between(0.0, 5.5)]
         self.assertEqual(armed_kinds(held(then(then(still_palm(0.35), away), swipe(0.75, 0.25, 0.3)))), [])
 
     def test_a_gesture_keeps_it_armed(self):                     # skip two songs with one pause
@@ -440,15 +440,23 @@ class ArmTests(unittest.TestCase):
                          ["volume_up"] * 3)
 
     def test_window_switch_needs_arming(self):
-        self.assertEqual(armed_kinds(window_switch()), [])        # its palm is held only 0.3 s, with no pause before
-        got = [k for k in armed_kinds(then(still_palm(0.1, x=0.5), window_switch())) if k != "point"]
-        self.assertEqual(got, ["taskview_open", "pick"])
+        self.assertEqual(armed_kinds(window_switch(), Settings(arm_hold_s=0.5)), [])   # its palm is held 0.3 s
+        self.assertEqual([k for k in armed_kinds(window_switch()) if k != "point"], ["taskview_open", "pick"])
 
     def test_armed_shows_on_the_reader(self):
         reader = ArmedReader()
         feed(reader, still_palm(0.35))
         self.assertTrue(reader.armed(0.4))
-        self.assertFalse(reader.armed(0.4 + 3.5))
+        self.assertFalse(reader.armed(0.4 + 5.5))
 
     def test_arming_can_be_turned_off(self):
         self.assertEqual(armed_kinds(held(swipe(0.75, 0.25, 0.3)), Settings(arm_hold_s=0.0)), ["next"])
+
+
+class PinchArmTests(unittest.TestCase):
+    def test_still_pinch_arms_volume(self):          # round six: volume was pinched straight away, with no palm first
+        still = [(pinch(0.5, 0.4, SCALE), True, t) for t in frames_between(0.0, 0.3)]
+        self.assertEqual(armed_kinds(then(still, pinch_move(-0.13, 0.6))), ["volume_up"] * 3)
+
+    def test_moving_pinch_does_not_arm(self):
+        self.assertEqual(armed_kinds(pinch_move(-0.13, 0.6) + pinch_move(0.13, 0.6, start=0.6 + 1 / FPS)), [])
