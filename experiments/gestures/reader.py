@@ -47,6 +47,8 @@ class Settings:
     pull_back: float = 0.85         # Task View opens when the bunch shrinks to this x its size
     pull_back_s: float = 0.6        # ...within this time of bunching
     pick_hold_s: float = 0.15       # an open hand must hold this long to pick
+    pick_drop: float = 0.03         # ...without moving down more than this (frame heights): a hand opening
+                                    # as it is lowered out of view is a cancel on its way
     nudge: float = 0.08             # steps way: displacement (frame units) for one arrow
     smoothing: float = 0.6          # pointer way: weight of the new position
     reach: float = 0.15             # pointer way: hand travel (frame units) from the start to the screen edge
@@ -85,6 +87,8 @@ class Reader:
         self._anchor = (0.0, 0.0)
         self._previous = (0.0, 0.0)
         self._smooth = (0.0, 0.0)
+        self._open_y = 0.0
+        self._dropping = False
 
     # ------------------------------------------------------------------ frame in, events out
 
@@ -218,9 +222,12 @@ class Reader:
             return []
         self._last_seen = t
         if is_open(hand):
+            y = centre(hand)[1]
             if self._open_since is None:
-                self._open_since = t
-            if t - self._open_since >= s.pick_hold_s - EPS:
+                self._open_since, self._open_y, self._dropping = t, y, False
+            if y - self._open_y > s.pick_drop:   # y grows downward
+                self._dropping = True
+            if not self._dropping and t - self._open_since >= s.pick_hold_s - EPS:
                 detail = {"began": self._bunch_t}
                 if s.select == "pointer":
                     detail.update(zip(("x", "y"), self._screen()))

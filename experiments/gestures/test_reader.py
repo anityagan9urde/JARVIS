@@ -126,7 +126,7 @@ def bunch_at(cx, cy, scale):
 
 
 def window_switch(move_to=(0.5, 0.5), end="open", pull_back=0.8, gone_for=1.0, dropout_at=None, dropout_s=0.0,
-                  flicker_open_s=0.0, jump_to=None, swipe_during=False):
+                  flicker_open_s=0.0, jump_to=None, swipe_during=False, open_while_dropping=0.0):
     """Palm 0.3 s, bunch 0.1 s, pull back 0.3 s, move 0.5 s, hold 0.2 s, then open (pick) or gone (cancel)."""
     out = []
     clock = [0.0]
@@ -158,6 +158,8 @@ def window_switch(move_to=(0.5, 0.5), end="open", pull_back=0.8, gone_for=1.0, d
     if swipe_during:
         span(0.25, lambda k, t: open_hand(0.75 - 0.5 * k, 0.4, small))
     span(0.2, lambda k, t: bunch_at(here[0], here[1], small))
+    if open_while_dropping:   # the hand relaxes open as it is lowered out of view
+        span(0.3, lambda k, t: open_hand(here[0], here[1] + open_while_dropping * k, small))
     if end == "open":
         span(0.3, lambda k, t: open_hand(here[0], here[1], small))
     else:
@@ -303,3 +305,15 @@ class RoundTwoTests(unittest.TestCase):
         events = feed(Reader(), window_switch(move_to=(0.5, 0.5), end="open"))
         first = [e for e in events if e.kind == "point"][0]
         self.assertAlmostEqual(first.detail["x"], 0.5, delta=0.02)
+
+
+class RoundFourTests(unittest.TestCase):
+    def test_hand_opening_as_it_drops_cancels(self):     # the failed cancels in the window-only session
+        k = kinds(window_switch(end="gone", gone_for=1.0, open_while_dropping=0.12))
+        self.assertNotIn("pick", k); self.assertEqual(k[-1], "cancel")
+
+    def test_still_open_hand_picks(self):
+        self.assertEqual(kinds(window_switch(end="open"))[-1], "pick")
+
+    def test_open_hand_rising_slightly_still_picks(self):  # real picks drift up a little as the fingers spread
+        self.assertEqual(kinds(window_switch(end="open", open_while_dropping=-0.03))[-1], "pick")
