@@ -33,8 +33,8 @@ class Event:
 
 @dataclass(frozen=True)
 class Settings:
-    swipe_travel: float = 0.8       # x travel of an open hand, in hand sizes (wrist to middle knuckle)
-    swipe_max_s: float = 0.45       # ...within this time
+    swipe_travel: float = 0.5       # x travel of an open hand, in hand sizes (wrist to middle knuckle)
+    swipe_max_s: float = 0.25       # ...within this time: a short, quick flick
     swipe_flatness: float = 0.5     # |dy| <= this x |dx|
     swipe_cooldown_s: float = 0.8   # after a swipe, before the next
     quiet_after_s: float = 1.0      # swipes ignored this long after a volume or window gesture ends
@@ -44,8 +44,8 @@ class Settings:
     face_recent_s: float = 2.0      # a face seen this recently counts (a raised palm can hide it)
     select: str = "pointer"         # "pointer" or "steps"
     palm_hold_s: float = 0.2        # an open palm held this long arms the window gesture
-    pull_back: float = 0.85         # Task View opens when the bunch shrinks to this x its size
-    pull_back_s: float = 0.6        # ...within this time of bunching
+    pull_back: float = 0.9          # Task View opens when the bunch shrinks to this x its size
+    pull_back_s: float = 1.0        # ...within this time of bunching
     pick_hold_s: float = 0.15       # an open hand must hold this long to pick
     pick_drop: float = 0.03         # ...without moving down more than this (frame heights): a hand opening
                                     # as it is lowered out of view is a cancel on its way

@@ -317,3 +317,20 @@ class RoundFourTests(unittest.TestCase):
 
     def test_open_hand_rising_slightly_still_picks(self):  # real picks drift up a little as the fingers spread
         self.assertEqual(kinds(window_switch(end="open", open_while_dropping=-0.03))[-1], "pick")
+
+
+class RoundFiveTests(unittest.TestCase):
+    def test_light_pull_opens_taskview(self):             # 10% smaller is enough
+        self.assertIn("taskview_open", kinds(window_switch(pull_back=0.89, end="open")))
+
+    def test_slower_pull_within_a_second_opens(self):
+        frames = window_switch(end="open")
+        # stretch the 0.3 s pull back to 0.8 s by holding the bunch longer first
+        k = kinds(palm_then([(bunch_at(0.5, 0.5, SCALE), True, t) for t in frames_between(0.0, 0.5)]
+                            + [(bunch_at(0.5, 0.5, SCALE * (1 - 0.15 * k)), True, 0.5 + 0.3 * k)
+                               for k in [i / 9 for i in range(1, 10)]]))
+        self.assertIn("taskview_open", k)
+
+    def test_half_hand_flick_is_a_swipe(self):            # shorter distance for songs
+        self.assertEqual(kinds(swipe(from_x=0.55, to_x=0.43, seconds=0.15)), ["next"])
+        self.assertEqual(kinds(swipe(from_x=0.43, to_x=0.55, seconds=0.15)), ["previous"])

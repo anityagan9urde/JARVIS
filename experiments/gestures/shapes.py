@@ -20,7 +20,7 @@ FINGERS = ((6, 8), (10, 12), (14, 16), (18, 20))   # (PIP, tip) of index, middle
 EXTENDED = 1.15        # tip-to-wrist at least this times PIP-to-wrist
 THUMB_OUT = 0.5        # open: thumb tip at least this far from the index knuckle
 THUMB_APART = 0.4      # open: thumb tip at least this far from the index tip
-BUNCH = 0.3            # bunch: every fingertip within this of the fingertips' centre
+BUNCH = 0.4            # bunch: every fingertip within this of the fingertips' centre (live near-misses: 0.30-0.37)
 PINCH = 0.25           # pinch: thumb tip within this of the index tip
 
 Point = tuple[float, float]

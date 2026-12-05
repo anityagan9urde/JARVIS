@@ -42,3 +42,10 @@ class ShapeTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LooserBunchTests(unittest.TestCase):
+    def test_loose_bunch_still_counts(self):              # live near-misses sat at 0.30-0.37 hand sizes
+        loose = blend(bunch(0.5, 0.5, 0.25), open_hand(0.5, 0.5, 0.25), 0.22)   # 0.335 hand sizes apart
+        self.assertTrue(is_bunch(loose))
+        self.assertFalse(is_open(loose) or is_pinch(loose))
