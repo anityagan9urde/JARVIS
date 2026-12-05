@@ -141,6 +141,12 @@ export function Room() {
           </p>
           {frame && <><img className="capture" src={frame} alt="What the room camera sees right now" /><p><button className="plain-action" onClick={() => setFrame('')}>Discard it</button></p></>}
 
+          {status.locked ? (
+            <>
+              <h3>Locked in place</h3>
+              <p className="view-note">This camera is fixed where it points. JARVIS never turns it: steering, views, body language and personality are switched off. It only watches.</p>
+            </>
+          ) : (<>
           <h3>Steer</h3>
           <div className="room-pad" role="group" aria-label="Turn the camera">
             {PAD.map(([label, pan, tilt]) => (
@@ -183,6 +189,7 @@ export function Room() {
             <button className="plain-action" disabled={!start || !end} onClick={() => void act(() => api.roomSettings({ quiet: { start, end } }), 'Quiet hours saved.')}>Save</button>
           </p>
           {status.last_action && <p className="view-note">Last move: {status.last_action}. {status.moves_left} moves left this minute.</p>}
+          </>)}
 
           {status.notes.length > 0 && (
             <>

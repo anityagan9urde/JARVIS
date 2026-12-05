@@ -1275,7 +1275,7 @@ def _aim_camera(camera: str) -> bool:
     """Turn the room camera to its saved desk view. True only if it turned."""
     import time as _time
 
-    if camera != "room" or "desk" not in room.settings_view().get("views", []):
+    if camera != "room" or room.locked() or "desk" not in room.settings_view().get("views", []):
         return False
     room.go_view("desk")
     _time.sleep(1.5)   # the head settles and the stream catches up

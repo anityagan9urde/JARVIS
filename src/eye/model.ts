@@ -1,32 +1,40 @@
-// The pixel eye, as pure data: given what JARVIS is doing, which colour goes in each of 32 by 32 cells.
+// The corner eye, as pure data: given what JARVIS is doing, which colour goes in each of 32 by 32 cells.
+// It is a square lens in a dark bezel, in the manner of a ship's computer: a hot core that glows
+// out to deep red and black. The core drifts where JARVIS looks, and a shutter closes to blink.
 
 export const SIZE = 32
 
+/** Steps in each glow ramp, from black to white-hot. */
+export const RAMP = 9
+
 export const INDEX = {
   clear: 0,
-  lid: 1,
-  white: 2,
-  iris: 3,
-  irisBright: 4,
-  pupil: 5,
-  glint: 6,
-  flare: 7,
-  tide: 8,
-  dither: 9,
+  bezel: 1,
+  rim: 2,
+  glint: 3,
+  /** The first of RAMP orange glow steps. */
+  glow: 4,
+  /** The first of RAMP red glow steps, used when something needs the owner. */
+  flare: 4 + RAMP,
 } as const
+
+const ORANGE: [number, number, number][] = [
+  [14, 6, 4], [42, 11, 4], [88, 22, 6], [148, 42, 8], [206, 78, 14],
+  [250, 122, 26], [255, 168, 62], [255, 214, 136], [255, 246, 214],
+]
+const RED: [number, number, number][] = [
+  [16, 4, 4], [48, 6, 6], [96, 10, 8], [156, 16, 12], [214, 30, 18],
+  [255, 56, 34], [255, 104, 72], [255, 170, 140], [255, 232, 220],
+]
 
 /** Colours for each index, as red, green, blue, alpha. */
 export const PALETTE: [number, number, number, number][] = [
   [0, 0, 0, 0],
-  [255, 154, 46, 235],
-  [58, 34, 14, 225],
-  [255, 154, 46, 255],
-  [255, 215, 154, 255],
-  [5, 7, 11, 255],
-  [255, 250, 240, 255],
-  [255, 75, 58, 255],
-  [143, 195, 224, 255],
-  [255, 154, 46, 70],
+  [17, 15, 17, 245],
+  [78, 66, 60, 255],
+  [255, 236, 214, 210],
+  ...ORANGE.map(([r, g, b]) => [r, g, b, 255] as [number, number, number, number]),
+  ...RED.map(([r, g, b]) => [r, g, b, 255] as [number, number, number, number]),
 ]
 
 export type EyeInput = {
@@ -42,7 +50,12 @@ export type EyeInput = {
 }
 
 const CENTRE = 15.5
-const HALF_WIDTH = 13
+/** The bezel spans cells 1 to 30; the lens spans 5 to 26. */
+const BEZEL_LOW = 1
+const BEZEL_HIGH = 30
+const LENS_LOW = 5
+const LENS_HIGH = 26
+const LENS_HALF = (LENS_HIGH - LENS_LOW + 1) / 2
 
 function clamp(value: number, low: number, high: number): number {
   return Number.isFinite(value) ? Math.max(low, Math.min(high, value)) : 0
@@ -54,63 +67,58 @@ export function frame(input: EyeInput): Uint8Array {
   const blink = clamp(input.blink, 0, 1)
   const lookX = clamp(input.lookX, -1, 1)
   const lookY = clamp(input.lookY, -1, 1)
+  const time = Number.isFinite(input.time) ? input.time : 0
 
-  // How far the lids are open, by mood.
+  // How far the shutter is open, by mood: thinking letterboxes the lens, sleep half-closes it.
   let open = 1
-  if (input.mood === 'thinking') open = 0.62
-  if (input.mood === 'listening') open = 1.12
-  if (input.mood === 'alert') open = 1.2
+  if (input.mood === 'thinking') open = 0.55
   if (input.sleepy && input.mood === 'idle') open = 0.5
-  const height = 7.5 * open * (1 - blink)
+  const shutter = LENS_HALF * open * (1 - blink)
 
-  const irisRadius = 5.4
-  const irisX = CENTRE + lookX * 4.2
-  const irisY = CENTRE + lookY * Math.min(2.2, Math.max(0, height - 3))
-  let pupilRadius = 2.3
-  if (input.mood === 'listening') pupilRadius = 3.1
-  if (input.mood === 'alert') pupilRadius = 1.7
-  if (input.mood === 'speaking') pupilRadius = 2.1 + level * 0.9
-  const irisColour = input.mood === 'alert' ? INDEX.flare : input.mood === 'listening' ? INDEX.tide : INDEX.iris
-  // The bright ring thickens as JARVIS speaks louder.
-  const ring = input.mood === 'speaking' ? 1.1 + level * 2.6 : 1.1
+  // The size and strength of the hot core, by mood.
+  let radius = 7.5
+  let strength = 0.88 + 0.12 * Math.sin(time * 1.3)
+  if (input.mood === 'listening') { radius = 10; strength = 1 }
+  if (input.mood === 'alert') { radius = 9; strength = 0.9 + 0.1 * Math.sin(time * 6) }
+  if (input.mood === 'thinking') { radius = 6.5; strength = 0.95 }
+  if (input.mood === 'speaking') { radius = 6 + level * 5; strength = 0.8 + level * 0.2 }
+  const dim = input.sleepy && input.mood === 'idle' ? 0.5 : 1
+  strength *= dim
+  const ramp = input.mood === 'alert' ? INDEX.flare : INDEX.glow
 
-  for (let y = 0; y < SIZE; y += 1) {
-    for (let x = 0; x < SIZE; x += 1) {
-      const dx = (x - CENTRE) / HALF_WIDTH
-      if (Math.abs(dx) > 1) continue
-      const curve = 1 - dx * dx
-      const top = CENTRE - height * curve
-      const bottom = CENTRE + height * curve * 0.85
+  const coreX = CENTRE + lookX * 5
+  const coreY = CENTRE + lookY * Math.min(5, Math.max(0, shutter - 2))
+
+  for (let y = BEZEL_LOW; y <= BEZEL_HIGH; y += 1) {
+    for (let x = BEZEL_LOW; x <= BEZEL_HIGH; x += 1) {
+      const edgeX = x === BEZEL_LOW || x === BEZEL_HIGH
+      const edgeY = y === BEZEL_LOW || y === BEZEL_HIGH
+      if (edgeX && edgeY) continue // Rounded corners.
       const index = y * SIZE + x
-
-      if (height < 0.6) {
-        // Closed: a single resting line.
-        if (y === Math.round(CENTRE) && Math.abs(dx) < 0.94) pixels[index] = INDEX.lid
+      if (edgeX || edgeY) {
+        pixels[index] = INDEX.rim
         continue
       }
-      if (y < top - 0.5 || y > bottom + 0.5) {
-        // Outside the lids. A few loose pixels soften the edge so the eye has no frame.
-        const gap = y < top ? top - y : y - bottom
-        if (gap < 3 && (x * 7 + y * 13 + Math.floor(input.time * 2)) % 5 === 0 && curve > 0.12) pixels[index] = INDEX.dither
+      const inLens = x >= LENS_LOW && x <= LENS_HIGH && y >= LENS_LOW && y <= LENS_HIGH
+      if (!inLens || Math.abs(y - CENTRE) > shutter) {
+        pixels[index] = INDEX.bezel
         continue
       }
-      if (y < top + 0.5 || y > bottom - 0.5 || Math.abs(dx) > 0.93) {
-        pixels[index] = INDEX.lid
-        continue
-      }
-      const distance = Math.hypot(x - irisX, y - irisY)
-      if (distance <= pupilRadius) pixels[index] = INDEX.pupil
-      else if (distance <= irisRadius) pixels[index] = distance > irisRadius - ring ? INDEX.irisBright : irisColour
-      else pixels[index] = INDEX.white
+      // A squared-off distance, so the glow itself is square.
+      const dx = Math.abs(x - coreX)
+      const dy = Math.abs(y - coreY)
+      const distance = Math.pow(dx ** 4 + dy ** 4, 0.25) / radius
+      // The whole lens smoulders; the core burns white.
+      const edge = Math.max(Math.abs(x - CENTRE), Math.abs(y - CENTRE)) / LENS_HALF
+      let glow = (0.3 - 0.12 * edge) * dim + Math.pow(Math.max(0, 1 - distance), 1.3) * strength
+      if (y % 2 === 1) glow *= 0.9 // Scanlines.
+      pixels[index] = ramp + Math.min(RAMP - 1, Math.floor(clamp(glow, 0, 1) * RAMP))
     }
   }
 
-  // One glint, up and to the left of the pupil, if that cell is part of the open eye.
-  const glintX = Math.round(irisX - 1.6)
-  const glintY = Math.round(irisY - 1.6)
-  const glint = glintY * SIZE + glintX
-  if (height >= 3 && glintX >= 0 && glintX < SIZE && glintY >= 0 && glintY < SIZE && ([INDEX.iris, INDEX.irisBright, INDEX.flare, INDEX.tide] as number[]).includes(pixels[glint])) {
-    pixels[glint] = INDEX.glint
+  // A fixed reflection on the glass, upper left, while the shutter is open there.
+  for (const [x, y] of [[7, 7], [8, 7], [7, 8]]) {
+    if (Math.abs(y - CENTRE) <= shutter) pixels[y * SIZE + x] = INDEX.glint
   }
   return pixels
 }

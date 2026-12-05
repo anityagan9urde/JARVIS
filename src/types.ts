@@ -258,6 +258,7 @@ export type RoomStatus = {
   password_warning: string | null
   quality: 'low' | 'high'
   personality: boolean
+  locked: boolean
   quiet: { start: string; end: string } | null
   quiet_now: boolean
   views: string[]

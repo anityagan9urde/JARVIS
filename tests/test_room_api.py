@@ -1,3 +1,4 @@
+import itertools
 import unittest
 from unittest.mock import patch
 
@@ -8,8 +9,8 @@ from agent_support import Script, reply
 class FakeHead:
     """Stands in for the ONVIF camera: records moves and tracks where it points."""
 
-    def __init__(self, host, username, password, **kwargs):
-        self.host, self.username, self.password = host, username, password
+    def __init__(self, host, username, password, locked=True, **kwargs):
+        self.host, self.username, self.password, self.locked = host, username, password, locked
         self.moves = []
         self.at = [0.0, 0.0]
 
@@ -40,7 +41,7 @@ class RoomApiTests(unittest.TestCase):
     def setUp(self):
         self.room = self.worker.room
         self.room.camera_factory = FakeHead
-        self.room.reset_for_tests()
+        self.room.reset_for_tests(locked=False)   # a movable room camera; LockedRoomTests cover the fixed one
 
     def get(self, path):
         return self.client.get(path, headers=support.HEADERS)
@@ -131,7 +132,7 @@ class RoomToolTests(unittest.IsolatedAsyncioTestCase):
         self.registry = builtin.registry(self.worker)
         self.loop = loop
         self.worker.room.camera_factory = FakeHead
-        self.worker.room.reset_for_tests()
+        self.worker.room.reset_for_tests(locked=False)
 
     async def run_tool(self, name, arguments):
         model = Script(reply("", (name, arguments)), reply("ok"))
@@ -190,3 +191,80 @@ class RoomToolTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.registry.get("room_notes").tier, "read")
         self.assertIn("room", self.registry.get("look").parameters["properties"]["camera"]["enum"])
         self.assertIn("room", self.registry.get("show").parameters["properties"]["view"]["enum"])
+
+
+class LockedRoomTests(unittest.IsolatedAsyncioTestCase):
+    """The camera now set up is the entrance camera. Until the owner says otherwise, nothing may turn it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.worker = support.worker()
+        cls.client = support.client()
+
+    def setUp(self):
+        from app.agent import builtin, loop
+
+        self.room = self.worker.room
+        self.room.camera_factory = FakeHead
+        self.room.reset_for_tests()   # the default: locked
+        self.room.save({"host": "192.168.1.13", "username": "jarvis", "password": "Calm2026river"})
+        self.registry = builtin.registry(self.worker)
+        self.loop = loop
+
+    def post(self, path, body=None):
+        return self.client.post(path, headers=support.HEADERS, json=body or {})
+
+    def assert_still(self):
+        head = self.room.camera()
+        self.assertTrue(head.locked)
+        self.assertEqual(head.moves, [])
+        self.assertEqual(head.at, [0.0, 0.0])
+
+    def test_a_set_up_camera_is_locked_by_default_and_says_so(self):
+        status = self.client.get("/room", headers=support.HEADERS).json()
+        self.assertTrue(status["locked"])
+
+    def test_the_lock_cannot_be_lifted_from_the_api(self):
+        self.post("/room/settings", {"locked": False})
+        self.assertTrue(self.room.settings_view()["locked"])
+
+    def test_room_page_actions_are_refused(self):
+        self.room.camera().at = [0.4, -0.1]
+        self.room._settings["views"] = {"window": [0.4, -0.1]}
+        self.room.camera().at = [0.0, 0.0]
+        for path, body in (("/room/move", {"pan": 0.3, "tilt": 0, "seconds": 0.2}), ("/room/gesture", {"feeling": "yes"}),
+                           ("/room/views/window/go", None)):
+            answer = self.post(path, body)
+            self.assertEqual(answer.status_code, 423, path)
+            self.assertIn("locked", answer.json()["detail"].lower())
+        self.assert_still()
+
+    def test_free_will_stays_still_even_with_personality_on(self):
+        self.room.save({"personality": True})
+        self.room._settings["views"] = {"window": [0.4, 0.2], "desk": [0.0, 0.0]}
+        moments = itertools.count(0, 2.5)   # each step reads the clock twice: 2000 steps are about three hours
+        self.room.on_event("motion", {"level": 1.0, "x": 0.9})
+        with patch.object(self.room.perception, "snapshot", lambda: {"running": True}),              patch.object(self.room, "clock", lambda: float(next(moments))):
+            self.assertFalse(self.room.context()["enabled"])
+            for _ in range(2000):
+                self.room.step()
+        self.assert_still()
+
+    def test_the_fall_check_does_not_turn_it(self):
+        self.room._settings["views"] = {"desk": [0.3, 0.3]}
+        self.assertFalse(self.worker._aim_camera("room"))
+        self.assert_still()
+
+    async def run_tool(self, name, arguments):
+        model = Script(reply("", (name, arguments)), reply("ok"))
+        agent = self.loop.Agent(self.registry, self.worker.db_session, ask=model)
+        await agent.turn(None, "go")
+        return model.tool_results()[0]
+
+    async def test_agent_tools_do_not_move_it(self):
+        self.room._settings["views"] = {"window": [0.4, 0.2]}
+        for name, arguments in (("express", {"feeling": "greeting"}), ("move_camera", {"direction": "up", "amount": "a lot"}),
+                                ("turn_camera", {"view": "window"})):
+            text = await self.run_tool(name, arguments)
+            self.assertIn("locked", text.lower(), name)
+        self.assert_still()

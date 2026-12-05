@@ -210,6 +210,8 @@ def registry(worker) -> Registry:
     async def express(ctx, feeling):
         if not worker.room.configured():
             return f"Showing {feeling} on screen. The room camera is not set up, so the head did not move."
+        if worker.room.locked():
+            return f"Showing {feeling} on screen. The camera is locked in place, so it did not move."
         try:
             played = await asyncio.to_thread(worker.room.gesture, feeling)
         except worker.RoomError as exc:

@@ -87,30 +87,32 @@ html[data-mood='alert'] .flow {
 
 .flow-talk {
   position: absolute; left: 70%; right: 38px; top: 20%; bottom: 120px;
-  display: flex; flex-direction: column; justify-content: center;
-  overflow: hidden;
+  display: flex; flex-direction: column;
+  padding-block: 7vh;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
   mask-image: linear-gradient(to bottom, transparent 0, #000 12%, #000 88%, transparent 100%);
   transition: top var(--glide), left var(--glide);
 }
-.flow[data-showing='yes'] .flow-talk { left: 69%; top: 46%; justify-content: flex-start; padding-top: 3vh; }
+.flow-talk::-webkit-scrollbar { display: none; }
+.flow[data-showing='yes'] .flow-talk { left: 69%; top: 46%; padding-top: 3vh; }
 
-.talk { display: flex; flex-direction: column; gap: 10px; }
+/* auto margins centre a short conversation but let a long one start at the top and scroll */
+.talk { display: flex; flex-direction: column; gap: 10px; margin-block: auto; }
+.flow[data-showing='yes'] .talk { margin-top: 0; }
 .talk-empty p { color: var(--ash); font-size: 15px; }
 .talk-asked { color: var(--tide); font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .talk-reply {
   font-size: clamp(17px, 1.45vw, 22px); font-weight: 300; line-height: 1.45;
   overflow-wrap: anywhere;
-  max-height: 42vh; overflow-y: auto; scrollbar-width: none;
 }
-.talk-reply::-webkit-scrollbar { display: none; }
-.flow[data-showing='yes'] .talk-reply { font-size: 16px; max-height: 30vh; }
+.flow[data-showing='yes'] .talk-reply { font-size: 16px; }
 .talk-steps { display: flex; flex-direction: column; gap: 3px; color: var(--ash); font-size: 12.5px; }
 .talk-steps li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk-steps li.failed { color: var(--flare); white-space: normal; }
 .talk-past { opacity: 0.32; margin-bottom: 8px; }
 .talk-past .talk-asked { font-size: 12.5px; }
-.talk-past .talk-reply { font-size: 13.5px; font-weight: 400; max-height: 3em; overflow: hidden; }
+.talk-past .talk-reply { font-size: 13.5px; font-weight: 400; }
 .talk-past .talk-reply > * + * { margin-top: 0; }
 .talk-approval p { font-size: 16px; line-height: 1.45; }
 .talk-approval p + p { margin-top: 12px; display: flex; gap: 4ch; }

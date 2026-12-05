@@ -20,8 +20,11 @@ log = logging.getLogger(__name__)
 SETTINGS_KEY = "room.settings"
 NOTES_KEY = "room.notes"
 VIEW_NAME_MAX = 24
+# "locked" fixes the camera in place: nothing JARVIS does may turn it. It is on by default, because the
+# camera now set up watches the front door, and it cannot be changed through the API.
 DEFAULTS = {"host": None, "username": "", "password": "", "quality": "low", "personality": True,
-            "quiet": {"start": "23:00", "end": "08:00"}, "views": {}}
+            "quiet": {"start": "23:00", "end": "08:00"}, "views": {}, "locked": True}
+LOCKED_MESSAGE = "This camera is locked in place, so JARVIS will not move it."
 WILL_EVERY_S = 5.0
 
 
@@ -108,10 +111,10 @@ class RoomService:
                 self._camera = self._player = None
             return self.settings_view()
 
-    def reset_for_tests(self) -> None:
+    def reset_for_tests(self, locked: bool = True) -> None:
         with self._lock:
             with self.connect() as connection:
-                vault.put(connection, SETTINGS_KEY, dict(DEFAULTS))
+                vault.put(connection, SETTINGS_KEY, {**DEFAULTS, "locked": locked})
                 vault.put(connection, NOTES_KEY, [])
             self._settings = None
             self._camera = self._player = None
@@ -124,13 +127,21 @@ class RoomService:
 
     # ------------------------------------------------------------ the head
 
+    def locked(self) -> bool:
+        return bool(self._load()["locked"])
+
+    def _refuse_if_locked(self) -> None:
+        if self.locked():
+            raise RoomError(LOCKED_MESSAGE, 423)
+
     def camera(self):
         with self._lock:
             if not self.configured():
                 raise RoomError("The room camera is not set up yet. Add it in the Room view.")
             if self._camera is None:
                 settings = self._load()
-                self._camera = self.camera_factory(settings["host"], settings["username"], settings["password"])
+                self._camera = self.camera_factory(settings["host"], settings["username"], settings["password"],
+                                                   locked=bool(settings["locked"]))
                 self._player = gestures.Player(self._camera)
             return self._camera
 
@@ -147,10 +158,13 @@ class RoomService:
         except onvif.CameraError as exc:
             return {"ok": False, "detail": str(exc)}
         position = getattr(camera, "position", lambda: None)()
+        if self.locked():
+            return {"ok": True, "detail": "Connected. The camera is locked in place, so JARVIS only watches through it.", "views_supported": False}
         return {"ok": True, "detail": "Connected. The head can turn." + ("" if position is not None else " It does not report where it points, so saved views will not work."),
                 "views_supported": position is not None}
 
     def move(self, pan: float, tilt: float, seconds: float) -> None:
+        self._refuse_if_locked()
         try:
             if not self.player().move(pan, tilt, seconds):
                 raise RoomError("Resting the motors for a moment. Try again in a few seconds.", 429)
@@ -160,6 +174,7 @@ class RoomService:
     def gesture(self, feeling: str) -> bool:
         if feeling not in gestures.LIBRARY:
             raise RoomError("No gesture for " + repr(feeling) + ".", 422)
+        self._refuse_if_locked()
         try:
             return self.player().play(feeling)
         except onvif.CameraError as exc:
@@ -183,6 +198,7 @@ class RoomService:
         views = self._load()["views"]
         if name not in views:
             raise RoomError("There is no view called " + repr(name) + ". Saved: " + (", ".join(sorted(views)) or "none") + ".", 404)
+        self._refuse_if_locked()
         try:
             self.camera().go_to(tuple(views[name]))
         except onvif.CameraError as exc:
@@ -226,7 +242,7 @@ class RoomService:
         now = self.clock()
         motion = self._motion if self._motion and now - self._motion[2] <= WILL_EVERY_S * 1.5 else None
         return {
-            "enabled": bool(settings["personality"]) and self.configured() and self.perception.snapshot()["running"],
+            "enabled": bool(settings["personality"]) and not settings["locked"] and self.configured() and self.perception.snapshot()["running"],
             "quiet": in_quiet_hours(settings["quiet"], now),
             "safety": bool(self.safety()),
             "owner_at_desk": bool(self.owner_at_desk()),

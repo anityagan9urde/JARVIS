@@ -78,13 +78,13 @@ class OnvifTests(unittest.TestCase):
         FakeCamera.calls = []
         FakeCamera.position = [0.0, 0.0]
         FakeCamera.status_supported = True
-        self.camera = onvif.Camera("127.0.0.1", USER, PASSWORD, port=self.port)
+        self.camera = onvif.Camera("127.0.0.1", USER, PASSWORD, port=self.port, locked=False)
 
     def test_finds_the_profile_with_a_valid_digest(self):
         self.assertEqual(self.camera.profile(), PROFILE)
 
     def test_a_wrong_password_is_a_clear_error(self):
-        wrong = onvif.Camera("127.0.0.1", USER, "nope", port=self.port)
+        wrong = onvif.Camera("127.0.0.1", USER, "nope", port=self.port, locked=False)
         with self.assertRaises(onvif.CameraError) as caught:
             wrong.profile()
         self.assertIn("password", str(caught.exception).lower())
@@ -136,6 +136,44 @@ class OnvifTests(unittest.TestCase):
     def test_no_position_support_is_reported(self):
         FakeCamera.status_supported = False
         self.assertIsNone(self.camera.position())
+
+
+class LockTests(unittest.TestCase):
+    """A camera fixed in place, such as the entrance camera: nothing that would turn it ever reaches it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeCamera)
+        threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        cls.port = cls.server.server_address[1]
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+
+    def setUp(self):
+        FakeCamera.calls = []
+        FakeCamera.position = [0.0, 0.0]
+        FakeCamera.status_supported = True
+
+    def test_a_camera_is_locked_unless_told_otherwise(self):
+        self.assertTrue(onvif.Camera("127.0.0.1", USER, PASSWORD, port=self.port).locked)
+
+    def test_a_locked_camera_sends_no_move_at_all(self):
+        camera = onvif.Camera("127.0.0.1", USER, PASSWORD, port=self.port)
+        for attempt in (lambda: camera.move(0.4, 0.3, 0.05), lambda: camera.relative(0.3, 0.1), lambda: camera.go_to((0.5, 0.5))):
+            with self.assertRaises(onvif.CameraLocked):
+                attempt()
+        self.assertEqual(FakeCamera.position, [0.0, 0.0])
+        sent = [action for action, _ in FakeCamera.calls]
+        for action in ("ContinuousMove", "RelativeMove", "AbsoluteMove", "Stop"):
+            self.assertNotIn(action, sent)
+
+    def test_a_locked_camera_can_still_be_checked(self):
+        camera = onvif.Camera("127.0.0.1", USER, PASSWORD, port=self.port)
+        self.assertEqual(camera.profile(), PROFILE)
+        self.assertEqual(camera.position(), (0.0, 0.0))
 
 
 class SafetyTests(unittest.TestCase):

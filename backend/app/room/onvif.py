@@ -2,6 +2,9 @@
 
 Authentication is WS-UsernameToken with a password digest, so the password itself never crosses the network.
 Every request goes through the outbound gateway, and only to the camera's local address.
+
+A camera is locked unless it is made with locked=False. A locked camera refuses every command that
+could turn it before anything is sent, so a fixed camera, such as one watching the front door, never moves.
 """
 from __future__ import annotations
 
@@ -29,13 +32,21 @@ class CameraError(Exception):
     pass
 
 
+class CameraLocked(CameraError):
+    """A move was asked of a camera that is fixed in place. Nothing was sent to it."""
+
+    def __init__(self):
+        super().__init__("This camera is locked in place, so JARVIS will not move it.")
+
+
 def _clamp(value: float) -> float:
     return round(max(-1.0, min(1.0, float(value))), 3)
 
 
 class Camera:
-    def __init__(self, host: str, username: str, password: str, port: int = 2020, timeout: float = 6.0):
+    def __init__(self, host: str, username: str, password: str, port: int = 2020, timeout: float = 6.0, locked: bool = True):
         self.host, self.username, self.password, self.port, self.timeout = host, username, password, port, timeout
+        self.locked = bool(locked)
         self._profile: str | None = None
         egress.allow(host)
 
@@ -93,6 +104,7 @@ class Camera:
 
     def move(self, pan: float, tilt: float, seconds: float) -> None:
         """Turn at a speed from -1 to 1 for a short time, then stop. The stop is always sent."""
+        self._refuse_if_locked()
         token = self.profile()
         self.call(f'<ContinuousMove xmlns="{PTZ}"><ProfileToken>{token}</ProfileToken><Velocity>'
                   f'<PanTilt x="{_clamp(pan)}" y="{_clamp(tilt)}" xmlns="{SCHEMA}"/></Velocity></ContinuousMove>')
@@ -101,11 +113,17 @@ class Camera:
         finally:
             self.stop()
 
+    def _refuse_if_locked(self) -> None:
+        if self.locked:
+            raise CameraLocked()
+
     def stop(self) -> None:
+        self._refuse_if_locked()
         self.call(f'<Stop xmlns="{PTZ}"><ProfileToken>{self.profile()}</ProfileToken><PanTilt>true</PanTilt><Zoom>false</Zoom></Stop>')
 
     def relative(self, pan: float, tilt: float) -> None:
         """Move by an amount. Axes smaller than the camera's step are dropped; nothing is sent if nothing is left."""
+        self._refuse_if_locked()
         pan = 0.0 if abs(pan) < MIN_STEP else pan
         tilt = 0.0 if abs(tilt) < MIN_STEP else tilt
         if not pan and not tilt:
@@ -125,6 +143,7 @@ class Camera:
         return float(pan_tilt.get("x", 0.0)), float(pan_tilt.get("y", 0.0))
 
     def go_to(self, target: tuple[float, float]) -> None:
+        self._refuse_if_locked()
         here = self.position()
         if here is None:
             raise CameraError("The camera does not report where it points, so saved views cannot be used.")
