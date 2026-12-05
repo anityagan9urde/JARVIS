@@ -7,6 +7,7 @@ Turn off watching in JARVIS first: only one program can hold the webcam. Run wit
     .venv312\\Scripts\\python.exe experiments\\gestures\\run.py watch --minutes N [--camera N]
                                                                 [--set name=value ...] [--record FILE]
 
+live      the gestures simply work, with real actions, until you press q. For using it, or showing it.
 practice  asks for each gesture in turn, does the real action (song, volume, Task View), and scores it.
 watch     you use the PC normally (talk, type, drink, take a call); every gesture it reads is an accident.
           Nothing is sent to Windows in this mode.
@@ -54,7 +55,7 @@ BONES = [(0, 1), (1, 2), (2, 3), (3, 4), (0, 5), (5, 6), (6, 7), (7, 8), (5, 9),
 def parse(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Try the hand gestures on the webcam, and measure them.",
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
-    parser.add_argument("mode", choices=("practice", "watch"))
+    parser.add_argument("mode", choices=("live", "practice", "watch"))
     parser.add_argument("--select", choices=("pointer", "steps"), default=None, help="how the bunch moves the selection")
     parser.add_argument("--minutes", type=float, default=None, help="watch mode: how long")
     parser.add_argument("--only", choices=("swipe", "volume", "window"), default=None,
@@ -261,6 +262,8 @@ def main(argv: list[str] | None = None) -> int:
                         scores.append({**result, "prompt": trial.prompt})
                         recent = (recent + [f"{'OK' if result['recognised'] else 'MISSED'}: {trial.prompt}"])[-5:]
                         trial_index, trial_start, resting_until = trial_index + 1, None, t + BREAK_S
+            elif args.mode == "live":
+                prompt = "Live: gestures are on. Press q in this window to stop."
             else:
                 left = ends - t
                 if left <= 0:
@@ -281,7 +284,7 @@ def main(argv: list[str] | None = None) -> int:
             record.close()
 
     seconds = time.monotonic() - began
-    watch = {"seconds": seconds, "events": [item.event for item in logged]} if args.mode == "watch" else None
+    watch = {"seconds": seconds, "events": [item.event for item in logged]} if args.mode in ("watch", "live") else None
     summary = summarise(scores, watch)
     out = HERE / "results" / f"{args.mode}-{time.strftime('%Y%m%d-%H%M')}.json"
     out.parent.mkdir(exist_ok=True)
