@@ -1,7 +1,14 @@
 import unittest
+from dataclasses import replace
 
 from fake_hands import bunch, fist, open_hand, pinch
-from reader import Event, Reader, Settings
+from reader import Event, Settings
+from reader import Reader as ArmedReader
+
+
+def Reader(settings=None):
+    """The gesture tests below test each gesture itself, so arming is off; ArmTests tests arming."""
+    return ArmedReader(replace(settings or Settings(), arm_hold_s=0.0))
 
 FPS = 30.0
 SCALE = 0.2
@@ -380,3 +387,68 @@ class FastStrokeTests(unittest.TestCase):
     def test_fast_fist_is_not_a_swipe(self):
         frames = held([(fist(0.45 + 0.35 * t / 0.2, 0.4, SCALE), True, t) for t in frames_between(0.0, 0.2)])
         self.assertEqual(kinds(frames), [])
+
+
+# ---------------------------------------------------------------------- arming: a raised, still palm first
+
+def still_palm(seconds, x=0.75, y=0.4, start=0.0):
+    return [(open_hand(x, y, SCALE), True, t) for t in frames_between(start, seconds)]
+
+
+def then(first, frames):
+    """frames shifted to start one frame after first ends."""
+    t0 = first[-1][2] + 1 / FPS - frames[0][2]
+    return first + [(hand, face, t + t0) for hand, face, t in frames]
+
+
+def armed_kinds(frames, settings=None):
+    return [e.kind for e in feed(ArmedReader(settings), frames)]
+
+
+class ArmTests(unittest.TestCase):
+    def test_flick_without_a_pause_does_nothing(self):          # the watch session's stray song changes
+        self.assertEqual(armed_kinds(held(swipe(0.75, 0.25, 0.3))), [])
+
+    def test_pause_then_flick_changes_the_song(self):
+        self.assertEqual(armed_kinds(held(then(still_palm(0.35), swipe(0.75, 0.25, 0.3)))), ["next"])
+        self.assertEqual(armed_kinds(held(then(still_palm(0.35, x=0.25), swipe(0.25, 0.75, 0.3)))), ["previous"])
+
+    def test_too_short_a_pause_does_nothing(self):
+        self.assertEqual(armed_kinds(held(then(still_palm(0.15), swipe(0.75, 0.25, 0.3)))), [])
+
+    def test_a_drifting_palm_does_not_arm(self):                 # a hand moving about while talking
+        drift = [(open_hand(0.85 - 0.1 * (t / 0.5), 0.4, SCALE), True, t) for t in frames_between(0.0, 0.5)]
+        self.assertEqual(armed_kinds(held(then(drift, swipe(0.75, 0.25, 0.3)))), [])
+
+    def test_a_low_palm_does_not_arm(self):                      # accidental triggers had the hand low in the frame
+        low = still_palm(0.5, y=0.95)
+        flick = [(open_hand(0.75 - 0.5 * (t / 0.3), 0.95, SCALE), True, t) for t in frames_between(0.0, 0.3)]
+        self.assertEqual(armed_kinds(held(then(low, flick))), [])
+
+    def test_arming_runs_out(self):
+        away = [(None, True, t) for t in frames_between(0.0, 3.5)]
+        self.assertEqual(armed_kinds(held(then(then(still_palm(0.35), away), swipe(0.75, 0.25, 0.3)))), [])
+
+    def test_a_gesture_keeps_it_armed(self):                     # skip two songs with one pause
+        away = [(None, True, t) for t in frames_between(0.0, 1.0)]          # no new pause in between
+        first = then(held(then(still_palm(0.35), swipe(0.75, 0.25, 0.3))), away)
+        self.assertEqual(armed_kinds(held(then(first, swipe(0.75, 0.25, 0.3)))), ["next", "next"])
+
+    def test_volume_needs_arming(self):
+        self.assertEqual(armed_kinds(pinch_move(-0.13, 0.6)), [])
+        self.assertEqual(armed_kinds(then(still_palm(0.35, x=0.5), pinch_move(-0.13, 0.6))),
+                         ["volume_up"] * 3)
+
+    def test_window_switch_needs_arming(self):
+        self.assertEqual(armed_kinds(window_switch()), [])        # its palm is held only 0.3 s, with no pause before
+        got = [k for k in armed_kinds(then(still_palm(0.1, x=0.5), window_switch())) if k != "point"]
+        self.assertEqual(got, ["taskview_open", "pick"])
+
+    def test_armed_shows_on_the_reader(self):
+        reader = ArmedReader()
+        feed(reader, still_palm(0.35))
+        self.assertTrue(reader.armed(0.4))
+        self.assertFalse(reader.armed(0.4 + 3.5))
+
+    def test_arming_can_be_turned_off(self):
+        self.assertEqual(armed_kinds(held(swipe(0.75, 0.25, 0.3)), Settings(arm_hold_s=0.0)), ["next"])

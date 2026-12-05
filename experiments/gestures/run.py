@@ -270,7 +270,7 @@ def main(argv: list[str] | None = None) -> int:
                     break
                 prompt = f"Watch only: use the PC normally. {int(left // 60)}:{int(left % 60):02d} left"
 
-            lines = [f"shape {shape_name(hand)}   state {reader.state}   face {'yes' if face else 'no'}   {fps:.0f} fps"]
+            lines = [f"shape {shape_name(hand)}   state {reader.state}{" ARMED" if reader.armed(t) else ""}   face {'yes' if face else 'no'}   {fps:.0f} fps"]
             lines += recent
             if draw(cv2, frame, raw_hands, followed_raw, lines, prompt) == ord("q"):
                 break

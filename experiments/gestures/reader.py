@@ -2,7 +2,8 @@
 
 Call `update(hand, face, t)` once per frame with the followed hand (or None), whether a face is in view, and the
 frame's time in seconds. Everything is timed by `t`, never by counting frames, so a slow frame rate changes nothing.
-A face is needed to start a gesture, not to carry one on.
+A face is needed to start a gesture, not to carry one on. So is arming: an open palm held still and raised for
+arm_hold_s arms gestures for armed_s, and every gesture event extends it. Hands moving about at the desk never arm.
 
 Events:
 - next, previous: an open hand swiped to the owner's left or right
@@ -54,6 +55,10 @@ class Settings:
     smoothing: float = 0.6          # pointer way: weight of the new position
     reach: float = 0.15             # pointer way: hand travel (frame units) from the start to the screen edge
     jump: float = 0.2               # a centre move larger than this in one frame resets the anchor
+    arm_hold_s: float = 0.35        # a raised open palm held still this long arms gestures; 0 turns arming off
+    arm_still: float = 0.15         # ...moving no more than this (hand sizes) while held
+    arm_max_y: float = 0.7          # ...with its fingertips' centre above this (frame heights, 0 is the top)
+    armed_s: float = 3.0            # armed this long after arming or after the last gesture event
 
     @classmethod
     def with_overrides(cls, pairs: dict[str, str]) -> "Settings":
@@ -91,6 +96,11 @@ class Reader:
         self._open_y = 0.0
         self._dropping = False
         self._pending: dict | None = None   # a swipe waiting for swipe_confirm_s
+        self._arm_from: tuple[float, tuple[float, float]] | None = None   # (t, centre) a still, raised palm began
+        self._armed_until = -1e9
+
+    def armed(self, t: float) -> bool:
+        return self.settings.arm_hold_s <= 0 or t <= self._armed_until
 
     # ------------------------------------------------------------------ frame in, events out
 
@@ -100,12 +110,27 @@ class Reader:
         face = t - self._last_face < self.settings.face_recent_s
         settled = self._settle(hand, t)
         if self.state == "volume":
-            return settled + self._volume(hand, t)
-        if self.state == "bunched":
-            return settled + self._bunched(hand, t)
-        if self.state == "taskview":
-            return settled + self._taskview(hand, t)
-        return settled + self._idle(hand, face, t)
+            events = settled + self._volume(hand, t)
+        elif self.state == "bunched":
+            events = settled + self._bunched(hand, t)
+        elif self.state == "taskview":
+            events = settled + self._taskview(hand, t)
+        else:
+            events = settled + self._idle(hand, face, t)
+        if events:
+            self._armed_until = max(self._armed_until, t + self.settings.armed_s)
+        return events
+
+    def _track_arming(self, hand: Hand | None, t: float) -> None:
+        s = self.settings
+        if hand is None or not is_open(hand) or centre(hand)[1] > s.arm_max_y:
+            self._arm_from = None
+            return
+        here = centre(hand)
+        if self._arm_from is None or math.dist(here, self._arm_from[1]) > s.arm_still * size(hand):
+            self._arm_from = (t, here)
+        elif t - self._arm_from[0] >= s.arm_hold_s - EPS:
+            self._armed_until = max(self._armed_until, t + s.armed_s)
 
     # ------------------------------------------------------------------ idle and palm: swipes, and starts
 
@@ -113,8 +138,9 @@ class Reader:
         s = self.settings
         if hand is not None:
             self._last_seen = t
+        self._track_arming(hand, t)
         if self.state == "palm":
-            if hand is not None and is_bunch(hand):
+            if hand is not None and is_bunch(hand) and self.armed(t):
                 self._start_bunch(hand, t)
                 return []
         if (hand is None or not (is_open(hand) or is_pinch(hand) or is_bunch(hand))) and t - self._last_open < s.lost_s:
@@ -125,6 +151,8 @@ class Reader:
             return []
         if is_pinch(hand):
             self._reset_idle()
+            if not self.armed(t):
+                return []
             self.state = "volume"
             self._volume_anchor = centre(hand)[1]
             self._volume_prev = centre(hand)
@@ -158,7 +186,7 @@ class Reader:
         self._swipe.append((t, x, y, opened))
         while self._swipe and t - self._swipe[0][0] > s.swipe_max_s:
             self._swipe.popleft()
-        if t < self._next_swipe or self._pending is not None:
+        if t < self._next_swipe or self._pending is not None or not self.armed(t):
             return []
         for began, x0, y0, was_open in self._swipe:
             dx, dy = x - x0, y - y0
