@@ -116,3 +116,120 @@ class SettingsTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# ---------------------------------------------------------------------- window switch
+
+def bunch_at(cx, cy, scale):
+    """A bunch whose fingertips' centre is at (cx, cy)."""
+    return bunch(cx, cy + 0.6 * scale, scale)
+
+
+def window_switch(move_to=(0.5, 0.5), end="open", pull_back=0.8, gone_for=1.0, dropout_at=None, dropout_s=0.0,
+                  flicker_open_s=0.0, jump_to=None, swipe_during=False):
+    """Palm 0.3 s, bunch 0.1 s, pull back 0.3 s, move 0.5 s, hold 0.2 s, then open (pick) or gone (cancel)."""
+    out = []
+    clock = [0.0]
+
+    def span(seconds, make):
+        start = clock[0]
+        for t in frames_between(start, seconds)[1 if out else 0:]:
+            out.append((make((t - start) / seconds, t), True, t))
+        clock[0] = start + seconds
+
+    small = SCALE * pull_back
+    span(0.3, lambda k, t: open_hand(0.5, 0.4, SCALE))
+    span(0.1, lambda k, t: bunch_at(0.5, 0.5, SCALE))
+    span(0.3, lambda k, t: bunch_at(0.5, 0.5, SCALE + (small - SCALE) * k))
+
+    move_start = clock[0]
+
+    def moving(k, t):
+        if dropout_at is not None and dropout_at <= t - move_start < dropout_at + dropout_s:
+            return None
+        if jump_to is not None and k >= 0.4:
+            return bunch_at(jump_to[0], jump_to[1], small)
+        return bunch_at(0.5 + (move_to[0] - 0.5) * k, 0.5 + (move_to[1] - 0.5) * k, small)
+
+    span(0.5, moving)
+    here = jump_to or move_to
+    if flicker_open_s:
+        span(flicker_open_s, lambda k, t: open_hand(here[0], here[1], small))
+    if swipe_during:
+        span(0.25, lambda k, t: open_hand(0.75 - 0.5 * k, 0.4, small))
+    span(0.2, lambda k, t: bunch_at(here[0], here[1], small))
+    if end == "open":
+        span(0.3, lambda k, t: open_hand(here[0], here[1], small))
+    else:
+        span(gone_for, lambda k, t: None)
+    return out
+
+
+def palm_then(frames):
+    head = [(open_hand(0.5, 0.4, SCALE), True, t) for t in frames_between(0.0, 0.3)]
+    return head + [(hand, face, t + 0.3 + 1 / FPS) for hand, face, t in frames]
+
+
+class WindowSwitchTests(unittest.TestCase):
+    def test_full_switch_pointer(self):
+        k = kinds(window_switch(move_to=(0.7, 0.4), end="open"))
+        self.assertEqual(k[0], "taskview_open"); self.assertEqual(k[-1], "pick"); self.assertIn("point", k)
+
+    def test_pointer_maps_inner_box(self):
+        events = feed(Reader(), window_switch(move_to=(0.8, 0.2), end="open"))
+        last = [e for e in events if e.kind == "point"][-1]
+        self.assertGreater(last.detail["x"], 0.9); self.assertLess(last.detail["y"], 0.1)
+        pick = events[-1]
+        self.assertIn("x", pick.detail); self.assertIn("began", pick.detail)
+
+    def test_full_switch_steps(self):
+        events = feed(Reader(Settings(select="steps")), window_switch(move_to=(0.5 + 0.17, 0.5), end="open"))
+        self.assertEqual([e.detail.get("direction") for e in events if e.kind == "step"], ["right", "right"])
+        self.assertNotIn("point", kinds(events)); self.assertNotIn("x", events[-1].detail)
+
+    def test_steps_up(self):
+        events = feed(Reader(Settings(select="steps")), window_switch(move_to=(0.5, 0.5 - 0.09), end="open"))
+        self.assertEqual([e.detail.get("direction") for e in events if e.kind == "step"], ["up"])
+
+    def test_taskview_event_carries_began(self):
+        event = feed(Reader(), window_switch())[0]
+        self.assertEqual(event.kind, "taskview_open"); self.assertLess(event.detail["began"], event.t)
+
+    def test_no_pull_back_no_taskview(self):
+        self.assertNotIn("taskview_open", kinds(window_switch(pull_back=1.0, end="open")))
+
+    def test_drop_hand_cancels_once(self):             # Review Focus 1
+        self.assertEqual(kinds(window_switch(end="gone", gone_for=1.0)).count("cancel"), 1)
+
+    def test_one_missing_frame_does_not_cancel(self):
+        self.assertNotIn("cancel", kinds(window_switch(end="open", dropout_at=0.1, dropout_s=0.1)))
+
+    def test_open_flicker_does_not_pick(self):         # Review Focus 2
+        k = kinds(window_switch(end="gone", gone_for=1.0, flicker_open_s=0.05))
+        self.assertNotIn("pick", k); self.assertEqual(k[-1], "cancel")
+
+    def test_hand_jump_moves_nothing(self):            # Review Focus 5
+        events = feed(Reader(Settings(select="steps")), window_switch(jump_to=(0.9, 0.5), end="open"))
+        self.assertNotIn("step", kinds(events))
+
+    def test_no_swipe_while_switching(self):
+        self.assertNotIn("next", kinds(window_switch(swipe_during=True, end="open")))
+
+    def test_pinch_does_not_start_a_switch(self):
+        k = kinds(palm_then(pinch_move(dy=0.0, seconds=0.5)))
+        self.assertNotIn("taskview_open", k)
+
+    def test_swipe_still_works_after_a_held_palm(self):
+        self.assertEqual(kinds(palm_then(swipe(0.5, 0.0, 0.3))), ["next"])
+
+    def test_no_face_no_switch(self):
+        frames = [(hand, False, t) for hand, _, t in window_switch(end="open")]
+        self.assertEqual(kinds(frames), [])
+
+    def test_states_through_a_switch(self):
+        reader, seen = Reader(), []
+        for hand, face, t in window_switch(end="open"):
+            reader.update(hand, face, t)
+            if not seen or seen[-1] != reader.state:
+                seen.append(reader.state)
+        self.assertEqual(seen, ["idle", "palm", "bunched", "taskview", "idle"])

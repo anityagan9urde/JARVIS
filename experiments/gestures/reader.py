@@ -4,14 +4,22 @@ Call `update(hand, face, t)` once per frame with the followed hand (or None), wh
 frame's time in seconds. Everything is timed by `t`, never by counting frames, so a slow frame rate changes nothing.
 A face is needed to start a gesture, not to carry one on.
 
-Events: next, previous (song swipes); volume_up, volume_down (pinch and slide).
+Events:
+- next, previous: an open hand swiped to the owner's left or right
+- volume_up, volume_down: thumb and index pinched, the hand moved up or down, one event per step
+- taskview_open: a held open palm, then all fingertips bunched, then the bunch pulled back (shrinks)
+- point (pointer way) or step (steps way): the bunch moving while Task View is open
+- pick: the hand opened and held open; cancel: the hand gone for lost_s
+
+States: idle, palm, bunched, taskview, volume. Swipes work in idle and palm; they are off from bunched on.
 """
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass, field, fields, replace
 
-from shapes import Hand, centre, is_pinch, is_open
+from shapes import Hand, centre, is_bunch, is_open, is_pinch, size
 
 EPS = 1e-9
 
@@ -33,6 +41,14 @@ class Settings:
     volume_step: float = 0.04       # frame heights of vertical movement per step
     volume_max_rate: float = 8.0    # steps per second, at most
     lost_s: float = 0.3             # hand missing this long counts as gone
+    select: str = "pointer"         # "pointer" or "steps"
+    palm_hold_s: float = 0.2        # an open palm held this long arms the window gesture
+    pull_back: float = 0.85         # Task View opens when the bunch shrinks to this x its size
+    pull_back_s: float = 0.6        # ...within this time of bunching
+    pick_hold_s: float = 0.15       # an open hand must hold this long to pick
+    nudge: float = 0.08             # steps way: displacement (frame units) for one arrow
+    smoothing: float = 0.4          # pointer way: weight of the new position
+    jump: float = 0.2               # a centre move larger than this in one frame resets the anchor
 
     @classmethod
     def with_overrides(cls, pairs: dict[str, str]) -> "Settings":
@@ -43,7 +59,14 @@ class Settings:
             if name not in known:
                 raise ValueError(f"Unknown setting {name!r}. Known: {', '.join(sorted(known))}")
             changes[name] = type(getattr(base, name))(value)
+        if changes.get("select", base.select) not in ("pointer", "steps"):
+            raise ValueError("select must be pointer or steps")
         return replace(base, **changes)
+
+
+def _box(v: float) -> float:
+    """The inner box [0.2, 0.8] of the frame, mapped to 0..1 and clamped."""
+    return min(1.0, max(0.0, (v - 0.2) / 0.6))
 
 
 class Reader:
@@ -52,34 +75,68 @@ class Reader:
         self.state = "idle"
         self._swipe: deque = deque()        # (t, x, y) of an open hand with a face in view
         self._next_swipe = -1e9             # cooldown and quiet time end here
+        self._open_since: float | None = None
+        self._last_seen = 0.0               # last frame with a hand, for lost_s
+        self._last_open = 0.0
         self._volume_anchor = 0.0
         self._volume_began = 0.0
         self._volume_last = -1e9
+        self._bunch_t = 0.0
+        self._bunch_size = 0.0
+        self._anchor = (0.0, 0.0)
+        self._previous = (0.0, 0.0)
+        self._smooth = (0.0, 0.0)
 
     # ------------------------------------------------------------------ frame in, events out
 
     def update(self, hand: Hand | None, face: bool, t: float) -> list[Event]:
         if self.state == "volume":
             return self._volume(hand, t)
+        if self.state == "bunched":
+            return self._bunched(hand, t)
+        if self.state == "taskview":
+            return self._taskview(hand, t)
         return self._idle(hand, face, t)
 
-    # ------------------------------------------------------------------ idle: swipes, and the start of volume
+    # ------------------------------------------------------------------ idle and palm: swipes, and starts
 
     def _idle(self, hand: Hand | None, face: bool, t: float) -> list[Event]:
         s = self.settings
+        if hand is not None:
+            self._last_seen = t
+        if self.state == "palm":
+            if hand is not None and is_bunch(hand):
+                self._start_bunch(hand, t)
+                return []
+            if (hand is None or not (is_open(hand) or is_pinch(hand))) and t - self._last_open < s.lost_s:
+                return []                    # a dropped frame, or the fingers on their way to a bunch
         if hand is None or not face:
-            self._swipe.clear()
+            self._reset_idle()
             return []
         if is_pinch(hand):
-            self._swipe.clear()
+            self._reset_idle()
             self.state = "volume"
             self._volume_anchor = centre(hand)[1]
             self._volume_began = t
             self._volume_last = -1e9
             return []
         if not is_open(hand):
-            self._swipe.clear()
+            self._reset_idle()
             return []
+        self._last_open = t
+        if self._open_since is None:
+            self._open_since = t
+        if self.state == "idle" and t - self._open_since >= s.palm_hold_s - EPS:
+            self.state = "palm"
+        return self._swipe_step(hand, t)
+
+    def _reset_idle(self) -> None:
+        self.state = "idle"
+        self._open_since = None
+        self._swipe.clear()
+
+    def _swipe_step(self, hand: Hand, t: float) -> list[Event]:
+        s = self.settings
         x, y = centre(hand)
         self._swipe.append((t, x, y))
         while self._swipe and t - self._swipe[0][0] > s.swipe_max_s:
@@ -111,7 +168,80 @@ class Reader:
         self._volume_last = t
         return [Event("volume_up" if up else "volume_down", t, {"began": self._volume_began})]
 
-    def _end(self, t: float) -> None:
-        self.state = "idle"
+    # ------------------------------------------------------------------ window switch
+
+    def _start_bunch(self, hand: Hand, t: float) -> None:
+        self.state = "bunched"
         self._swipe.clear()
+        self._bunch_t = t
+        self._bunch_size = size(hand)
+
+    def _bunched(self, hand: Hand | None, t: float) -> list[Event]:
+        s = self.settings
+        if hand is None:
+            if t - self._last_seen >= s.lost_s - EPS:
+                self._end(t)
+            return []
+        self._last_seen = t
+        if is_open(hand):
+            self.state, self._open_since, self._last_open = "palm", t, t
+            return []
+        if not is_bunch(hand):
+            return []
+        self._bunch_size = max(self._bunch_size, size(hand)) if t - self._bunch_t <= s.pull_back_s else self._bunch_size
+        if t - self._bunch_t <= s.pull_back_s + EPS and size(hand) <= s.pull_back * self._bunch_size:
+            self.state = "taskview"
+            self._open_since = None
+            here = centre(hand)
+            self._anchor = self._previous = self._smooth = here
+            return [Event("taskview_open", t, {"began": self._bunch_t})]
+        return []
+
+    def _taskview(self, hand: Hand | None, t: float) -> list[Event]:
+        s = self.settings
+        if hand is None:
+            self._open_since = None
+            if t - self._last_seen >= s.lost_s - EPS:
+                self._end(t)
+                return [Event("cancel", t, {"began": self._bunch_t})]
+            return []
+        self._last_seen = t
+        if is_open(hand):
+            if self._open_since is None:
+                self._open_since = t
+            if t - self._open_since >= s.pick_hold_s - EPS:
+                detail = {"began": self._bunch_t}
+                if s.select == "pointer":
+                    detail.update(x=_box(self._smooth[0]), y=_box(self._smooth[1]))
+                self._end(t)
+                return [Event("pick", t, detail)]
+            return []
+        self._open_since = None
+        if not is_bunch(hand):
+            return []
+        here = centre(hand)
+        if math.dist(here, self._previous) > s.jump:
+            self._anchor = self._previous = self._smooth = here
+            return []
+        self._previous = here
+        if s.select == "pointer":
+            a = s.smoothing
+            self._smooth = (self._smooth[0] + a * (here[0] - self._smooth[0]), self._smooth[1] + a * (here[1] - self._smooth[1]))
+            return [Event("point", t, {"x": _box(self._smooth[0]), "y": _box(self._smooth[1])})]
+        dx, dy = here[0] - self._anchor[0], here[1] - self._anchor[1]
+        if max(abs(dx), abs(dy)) + EPS < s.nudge:
+            return []
+        # The anchor moves one nudge along the step's axis, keeping any overshoot, as volume does.
+        if abs(dx) >= abs(dy):
+            direction = "right" if dx > 0 else "left"
+            self._anchor = (self._anchor[0] + math.copysign(s.nudge, dx), here[1])
+        else:
+            direction = "down" if dy > 0 else "up"
+            self._anchor = (here[0], self._anchor[1] + math.copysign(s.nudge, dy))
+        return [Event("step", t, {"direction": direction, "began": t})]
+
+    # ------------------------------------------------------------------ the end of a volume or window gesture
+
+    def _end(self, t: float) -> None:
+        self._reset_idle()
         self._next_swipe = max(self._next_swipe, t + self.settings.quiet_after_s)
