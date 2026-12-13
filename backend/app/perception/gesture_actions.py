@@ -1,14 +1,18 @@
 """Gesture events to Windows input: Task View, arrows, Enter, Esc, one click, and the media keys. Nothing else.
 
 `Keys` is the small surface the actions need; `WinKeys` is the real one through `SendInput`. Tests pass a fake.
+Song swipes act only while something is playing, as `playing` says; when it cannot tell (None), they act anyway.
+`GestureListener` is the perception listener that feeds the actions in the worker.
 Windows will not deliver this input to a window running as administrator; that is accepted, not worked around.
 """
 from __future__ import annotations
 
-from typing import Protocol
+import logging
+from typing import Callable, Protocol
 
-import backend_path  # noqa: F401
-from app.perception.gestures import Event
+from .gestures import Event
+
+log = logging.getLogger(__name__)
 
 LWIN, TAB, RETURN, ESCAPE = 0x5B, 0x09, 0x0D, 0x1B
 LEFT, UP, RIGHT, DOWN = 0x25, 0x26, 0x27, 0x28
@@ -28,15 +32,23 @@ class Keys(Protocol):
 
 
 class Actions:
-    def __init__(self, keys: Keys, dry: bool = False):
+    def __init__(self, keys: Keys, dry: bool = False, playing: Callable[[], bool | None] | None = None):
         self.keys = keys
         self.dry = dry
+        self.playing = playing
+        self.taskview_open = False
         self._saved: tuple[int, int] | None = None              # the pointer when Task View opened
         self._screen: tuple[int, int, int, int] | None = None   # the monitor it was on
         self._moved = False                                      # the pointer was moved since then
 
     def handle(self, event: Event) -> str | None:
         kind, detail = event.kind, event.detail
+        if kind in ("next", "previous") and self.playing is not None and self.playing() is False:
+            return None
+        if kind == "taskview_open":
+            self.taskview_open = True
+        elif kind in ("pick", "cancel"):
+            self.taskview_open = False
         if kind in MEDIA:
             return self._do(kind.replace("_", " "), lambda: self.keys.press(MEDIA[kind]))
         if kind == "taskview_open":
@@ -81,6 +93,24 @@ class Actions:
             return f"would send {said}" if said else None
         act()
         return f"sent {said}" if said else None
+
+
+class GestureListener:
+    """A perception listener: gesture events become input while `enabled()`; Task View is closed when the camera stops."""
+
+    def __init__(self, actions: Actions, enabled: Callable[[], bool]):
+        self.actions = actions
+        self.enabled = enabled
+
+    def on_perception(self, kind: str, event: dict) -> None:
+        try:
+            if kind == "gesture":
+                if self.enabled():
+                    self.actions.handle(Event(event["gesture"], float(event.get("t", 0.0)), dict(event.get("detail") or {})))
+            elif (kind == "stopped" or (kind == "status" and event.get("camera") == "paused")) and self.actions.taskview_open:
+                self.actions.handle(Event("cancel", 0.0, {}))
+        except Exception:
+            log.exception("A gesture action failed")
 
 
 class WinKeys:

@@ -38,8 +38,8 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
-from actions import Actions, WinKeys  # noqa: E402
 import backend_path  # noqa: E402,F401
+from app.perception.gesture_actions import Actions, WinKeys  # noqa: E402
 from app.perception.gestures import Reader, Settings  # noqa: E402
 from app.perception.hand_shapes import Hand, is_bunch, is_open, is_pinch, largest  # noqa: E402
 from trials import Logged, practice_trials, report, score_trial, summarise  # noqa: E402
