@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import identity as identity_logic
+from .gestures import Reader as GestureReader
+from .gestures import Settings as GestureSettings
+from .hand_shapes import Hand, largest
 
 log = logging.getLogger(__name__)
 
@@ -36,6 +39,8 @@ LIVE_FPS = 15.0              # the live heart rate needs more frames than the mo
 LIVE_WINDOW_S = 20.0
 LIVE_MIN_S = 15.0            # the first estimate waits for this much steady video
 LIVE_EVERY_S = 2.0
+GESTURE_FPS = 20.0           # while a hand is up, only the hand tracker runs this fast
+HAND_KEEP_S = 3.0            # ...and for this long after it goes
 
 
 @dataclass
@@ -49,6 +54,7 @@ class Parts:
     quality: Callable[[Any, Any], Any]
     encode: Callable[[Any], bytes]
     pose: Callable[[str | None], Any] | None = None
+    hands: Callable[[str | None], Any] | None = None
 
 
 # ---------------------------------------------------------------- the real parts
@@ -90,6 +96,71 @@ class PoseTracker:
 
     def close(self) -> None:
         self._landmarker.close()
+
+
+class HandTracker:
+    """MediaPipe Hand Landmarker, video mode. Returns each hand's 21 raw (x, y) points, at most two hands."""
+
+    def __init__(self, model_path: str | None):
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions, vision
+
+        if not model_path or not Path(model_path).is_file():
+            raise FileNotFoundError("The hand model is missing")
+        self._mp = mp
+        options = vision.HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(model_path)), running_mode=vision.RunningMode.VIDEO, num_hands=2,
+        )
+        self._landmarker = vision.HandLandmarker.create_from_options(options)
+        self._last_ts = -1
+
+    def process(self, frame, timestamp_ms: int) -> list[list[tuple[float, float]]]:
+        import cv2
+        import numpy as np
+
+        ts = max(int(timestamp_ms), self._last_ts + 1)
+        self._last_ts = ts
+        rgb = np.ascontiguousarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        result = self._landmarker.detect_for_video(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb), ts)
+        return [[(float(p.x), float(p.y)) for p in hand] for hand in (result.hand_landmarks or [])]
+
+    def close(self) -> None:
+        self._landmarker.close()
+
+
+class GestureStage:
+    """Raw hands in, small event dicts out: each gesture, and whether gestures are armed when that changes."""
+
+    def __init__(self, settings: GestureSettings | None = None):
+        self.reader = GestureReader(settings)
+        self._hand_at = -1e9
+        self._armed = False
+
+    def _wrap(self, events, t: float) -> list[dict]:
+        out = [{"kind": "gesture", "gesture": e.kind, "t": e.t, "detail": e.detail} for e in events]
+        armed = self.reader.armed(t)
+        if armed != self._armed:
+            self._armed = armed
+            out.append({"kind": "hands", "armed": armed})
+        return out
+
+    def feed(self, raw_hands, face: bool, t: float) -> list[dict]:
+        hand = largest([Hand.from_raw(points) for points in raw_hands])
+        if hand is not None:
+            self._hand_at = t
+        return self._wrap(self.reader.update(hand, face, t), t)
+
+    def abort(self, t: float) -> list[dict]:
+        return self._wrap(self.reader.abort(t), t)
+
+    def active(self, t: float) -> bool:
+        return t - self._hand_at <= HAND_KEEP_S or self.reader.state != "idle"
+
+
+def intervals(fps: float, live: bool, gestures_active: bool) -> tuple[float, float]:
+    """(seconds between full steps, seconds between loop turns). Only the hand tracker runs at the faster rate."""
+    full = 1.0 / (max(fps, LIVE_FPS) if live else fps)
+    return full, (min(full, 1.0 / GESTURE_FPS) if gestures_active else full)
 
 
 # Face mesh points that outline skin with the strongest pulse: the forehead and both cheeks.
@@ -391,7 +462,7 @@ def real_parts() -> Parts:
 
     return Parts(
         camera=CameraSource, tracker=lambda path: FaceTracker(path), emotion=emotion,
-        identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker,
+        identity=Identity, stage=MoodStage, quality=assess_quality, encode=encode, pose=PoseTracker, hands=HandTracker,
     )
 
 
@@ -415,6 +486,11 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     retry_s = float(config.get("retry_s", 10.0))
     fps = float(config.get("fps", 8.0))
     owner: list = list(config.get("owner") or [])
+    gestures_on = bool(config.get("gestures"))
+    hands = None
+    hands_failed = False
+    gesture_stage = GestureStage()
+    next_full = 0.0
 
     camera = tracker = emotion = identity = pose = None
     identity_failed = pose_failed = False
@@ -443,6 +519,10 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 log.exception("Releasing the camera failed")
         camera = None
 
+    def emit_all(items):
+        for item in items:
+            emit(item)
+
     def status(value: str):
         if value != last["status"]:
             last["status"] = value
@@ -452,6 +532,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
     try:
         while True:
             t = clock()
+            full_every, loop_every = intervals(fps, live is not None, gestures_on and hands is not None and gesture_stage.active(t))
             # Commands first: they are how the worker steers this process.
             stop = False
             while True:
@@ -464,6 +545,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     stop = True
                 elif name == "pause":
                     paused = True
+                    emit_all(gesture_stage.abort(t))   # never leave Task View open
                     release()
                     last_frame = None
                     status("paused")
@@ -493,6 +575,12 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     stage.set_hold(float(argument))
                 elif name == "live_pulse":
                     live = (live or new_live_pulse()) if argument else None
+                elif name == "gestures":
+                    gestures_on = bool(argument)
+                    if gestures_on:
+                        hands_failed = False   # one more try each time they are turned on
+                    else:
+                        emit_all(gesture_stage.abort(t))
                 elif name == "vitals":
                     pulse = {"until": t + float(argument), "samples": [], "centre": None, "lost": None}
             if stop:
@@ -533,6 +621,18 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                         log.warning("Body pose is unavailable: %s", exc)
                         pose_failed = True
 
+            if gestures_on and hands is None and not hands_failed:
+                # Gestures are an extra: a missing hand model turns off only them.
+                try:
+                    if parts.hands is None:
+                        raise RuntimeError("Hand tracking is not available")
+                    hands = parts.hands(models.get("hand"))
+                    emit({"kind": "gestures", "available": True})
+                except Exception as exc:
+                    log.warning("Hand gestures are unavailable: %s", exc)
+                    hands_failed = True
+                    emit({"kind": "gestures", "available": False})
+
             try:
                 frame = camera.read()
                 status(getattr(camera, "status", "ok"))
@@ -548,6 +648,21 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 elif not wanted and locked is not None:
                     lock_camera(camera, False)
                     locked = None
+                if gestures_on and hands is not None and pulse is None:
+                    try:
+                        emit_all(gesture_stage.feed(hands.process(frame, int(t * 1000)), last["face"] is True, t))
+                    except Exception:
+                        log.exception("Hand tracking failed; gestures are off until they are turned on again")
+                        emit_all(gesture_stage.abort(t))
+                        hands, hands_failed = None, True
+                        emit({"kind": "gestures", "available": False})
+                    if pulse is None and t < next_full:
+                        # Between full steps only the hand tracker runs; face, mood and pose keep their own rate.
+                        remaining = loop_every - (clock() - t)
+                        if remaining > 0:
+                            sleep(remaining)
+                        continue
+                next_full = t + full_every
                 observation = tracker.process(frame, int(t * 1000))
                 face = observation.face_count > 0
 
@@ -633,12 +748,17 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     errors = 0
                     retry_at = t + retry_s
 
-            remaining = 1.0 / (max(fps, LIVE_FPS) if live is not None else fps) - (clock() - t)
+            remaining = loop_every - (clock() - t)
             if remaining > 0:
                 sleep(remaining)
     finally:
+        try:
+            emit_all(gesture_stage.abort(clock()))   # never leave Task View open
+        except Exception:
+            log.exception("Ending the gestures failed")
         release()
-        for closer in (getattr(tracker, "close", None), getattr(pose, "close", None), getattr(stage, "save", None)):
+        for closer in (getattr(tracker, "close", None), getattr(pose, "close", None), getattr(hands, "close", None),
+                       getattr(stage, "save", None)):
             if closer is not None:
                 try:
                     closer()

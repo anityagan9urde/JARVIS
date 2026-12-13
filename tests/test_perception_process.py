@@ -41,6 +41,9 @@ class World:
         self.pose_broken = False
         self.dark = False
         self.camera_broken = False
+        self.hand_script = None      # seconds since the hand tracker started -> a fake hand, or None
+        self.hands_broken = False
+        self.hand_calls: list[float] = []
         rng = random.Random(4)
         self.owner = [rng.gauss(0, 1) for _ in range(128)]
         self.stranger = [rng.gauss(0, 1) for _ in range(128)]
@@ -115,6 +118,24 @@ class World:
                 raise RuntimeError("pose model failed to load")
             return Pose()
 
+        class Hands:
+            def __init__(self):
+                self.started = time.monotonic()
+
+            def process(self, frame, ts):
+                now = time.monotonic()
+                world.hand_calls.append(now)
+                hand = world.hand_script(now - self.started) if world.hand_script else None
+                return [] if hand is None else [[(1.0 - x, y) for x, y in hand.points]]
+
+            def close(self):
+                pass
+
+        def hands(path):
+            if world.hands_broken:
+                raise FileNotFoundError("The hand model is missing")
+            return Hands()
+
         def camera(index):
             if world.camera_broken:
                 raise RuntimeError("camera busy")
@@ -123,7 +144,7 @@ class World:
         return child.Parts(
             camera=camera, tracker=lambda path: Tracker(), emotion=lambda path: Emotion(), identity=lambda paths: Identity(),
             stage=Stage, quality=lambda frame, obs: __import__("moodmusic.vision.types", fromlist=["QualityReport"]).QualityReport(not world.dark, None if not world.dark else "Too dark"),
-            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose,
+            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose, hands=hands,
         )
 
 
@@ -326,6 +347,94 @@ class PerceptionTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: FakeCamera.released == 1))
         self.assertFalse(self.perception.snapshot()["running"])
         self.assertFalse(any(thread.name.startswith("perception") and thread.is_alive() for thread in threading.enumerate()))
+
+
+# ---------------------------------------------------------------------- hand gestures
+
+from fake_hands import bunch, open_hand  # noqa: E402
+
+
+def palm_then_flick_left(s):
+    """A still raised palm for 0.6 s, a flick to the owner's left over 0.15 s, then held there."""
+    if s < 0.6:
+        return open_hand(0.75, 0.4, 0.2)
+    if s < 0.75:
+        return open_hand(0.75 - 0.5 * (s - 0.6) / 0.15, 0.4, 0.2)
+    return open_hand(0.25, 0.4, 0.2)
+
+
+def palm_bunch_pull_then_hold(s):
+    """Palm 0.6 s, bunch, pull back to 80% over 0.3 s: Task View opens; then the bunch stays up."""
+    if s < 0.6:
+        return open_hand(0.5, 0.4, 0.2)
+    if s < 0.7:
+        return bunch(0.5, 0.62, 0.2)
+    scale = 0.2 - 0.04 * min(1.0, (s - 0.7) / 0.3)
+    return bunch(0.5, 0.5 + 0.6 * scale, scale)
+
+
+class GestureProcessTests(PerceptionTests):
+    def setUp(self):
+        super().setUp()
+        self.perception.config = lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2,
+                                          "gestures": True}
+
+    def gestures(self):
+        return [p.get("gesture") for p in self.payloads if p.get("kind") == "gesture"]
+
+    def test_a_flick_reaches_listeners_as_a_gesture(self):
+        self.world.hand_script = palm_then_flick_left
+        self.start()
+        self.assertTrue(wait_for(lambda: "next" in self.gestures()), self.gestures())
+        self.assertTrue(any(p.get("kind") == "gestures" and p["available"] is True for p in self.payloads))
+
+    def test_gestures_off_mid_taskview_cancels(self):           # Review Focus 2
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception._send("gestures", False)
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures()))
+
+    def test_pause_mid_taskview_cancels(self):                  # Review Focus 2
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception.pause()
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures()))
+
+    def test_stop_mid_taskview_cancels(self):
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception.stop()
+        self.assertIn("cancel", self.gestures())
+
+    def test_missing_hand_model_leaves_watching_working(self):  # Review Focus 3
+        self.world.hands_broken = True
+        self.start()
+        self.assertTrue(wait_for(lambda: "mood" in self.events))
+        self.assertTrue(any(p.get("kind") == "gestures" and p["available"] is False for p in self.payloads))
+        self.assertEqual(self.world.hand_calls, [])
+
+    def test_no_hand_tracking_when_gestures_are_off(self):
+        self.perception.config = lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2}
+        self.world.hand_script = palm_then_flick_left
+        self.start()
+        self.assertTrue(wait_for(lambda: "mood" in self.events))
+        self.assertEqual(self.world.hand_calls, [])
+
+    def test_pulse_burst_skips_the_hand_stage(self):            # Review Focus 5
+        self.world.hand_script = lambda s: open_hand(0.5, 0.4, 0.2)
+        self.start()
+        self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > 5))
+        asked = time.monotonic()
+        self.assertTrue(self.perception.measure_pulse(0.6))
+        self.assertTrue(wait_for(lambda: "vitals" in self.events, seconds=6))
+        answered = time.monotonic()
+        during = [c for c in self.world.hand_calls if asked + 0.15 < c < answered - 0.15]
+        self.assertEqual(during, [])
+        calls = len(self.world.hand_calls)
+        self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > calls))   # hands resume after the burst
 
 
 if __name__ == "__main__":
