@@ -992,10 +992,7 @@ class _LazyWinKeys:
 
 def _gestures_wanted() -> bool:
     state = perception.snapshot()
-    if not state["running"] or state["paused"]:
-        return False
-    with db_session() as connection:
-        return bool(perception_settings(connection).get("gestures"))
+    return bool(state["running"] and not state["paused"] and perception.gestures_on)
 
 
 perception.listeners.append(

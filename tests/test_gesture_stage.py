@@ -57,6 +57,11 @@ class IntervalTests(unittest.TestCase):
         self.assertEqual(child.intervals(8, True, True), (1 / 15, 0.05))
         self.assertEqual(child.intervals(8, True, False), (1 / 15, 1 / 15))
 
+    def test_the_wait_never_passes_the_next_full_step(self):          # review finding 6
+        self.assertAlmostEqual(child.wait_s(0.0, 0.01, 0.05, 0.125), 0.04)
+        self.assertAlmostEqual(child.wait_s(0.1, 0.11, 0.05, 0.125), 0.015)
+        self.assertEqual(child.wait_s(0.1, 0.2, 0.05, 0.125), 0.0)
+
 
 if __name__ == "__main__":
     unittest.main()

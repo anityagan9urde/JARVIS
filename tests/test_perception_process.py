@@ -18,13 +18,14 @@ FRAME = np.zeros((48, 64, 3), dtype=np.uint8)
 class FakeCamera:
     opened = 0
     released = 0
+    blind = False      # read() gives no picture, as a camera dropping out does
 
     def __init__(self, index):
         FakeCamera.opened += 1
         self.status = "ok"
 
     def read(self):
-        return FRAME
+        return None if FakeCamera.blind else FRAME
 
     def release(self):
         FakeCamera.released += 1
@@ -178,6 +179,7 @@ class PerceptionTests(unittest.TestCase):
         self.events = []
         self.clock = [10_000.0]
         FakeCamera.opened = FakeCamera.released = 0
+        FakeCamera.blind = False
         self.perception = manager.Perception(
             connect, config=lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2},
             greeter=lambda away: self.greetings.append(away) or f"Welcome back after {away}",
@@ -449,6 +451,73 @@ class GestureProcessTests(PerceptionTests):
         with self.connect() as connection:
             self.perception.set_gestures(connection, True)
         self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > 0))
+
+    def fake_runner(self, on_kill=None):
+        """A runner whose 'process' is only a handle: the test puts its last words on the events queue."""
+        class Handle:
+            alive = True
+            pid = None
+
+            def is_alive(self):
+                return self.alive
+
+        handle = Handle()
+        self.perception.runner.start = lambda config, events, commands: handle
+        def kill(h):
+            if on_kill:
+                on_kill(self.perception._events)
+            h.alive = False
+        self.perception.runner.kill = kill
+        return handle
+
+    def test_a_crash_tells_listeners_the_process_stopped(self):      # review finding 1
+        handle = self.fake_runner()
+        self.start()
+        handle.alive = False                                   # died natively: no stopped event of its own
+        self.assertTrue(wait_for(lambda: any(p.get("kind") == "stopped" and p.get("crashed") for p in self.payloads)))
+
+    def test_stop_handles_what_the_process_said_last(self):          # review finding 3
+        def last_words(events):
+            for i in range(200):
+                events.put({"kind": "gesture", "gesture": "point", "t": i, "detail": {"x": 0.5, "y": 0.5}})
+            events.put({"kind": "gesture", "gesture": "cancel", "t": 300.0, "detail": {}})
+            events.put({"kind": "stopped"})
+        self.fake_runner(last_words)
+        self.start()
+        self.perception.stop()
+        self.assertIn("cancel", self.gestures())
+        self.assertEqual(self.events.count("stopped"), 1)
+
+    def test_stop_without_last_words_still_says_stopped(self):       # review finding 3, a killed process
+        self.fake_runner()
+        self.start()
+        self.perception.stop()
+        self.assertIn("stopped", self.events)
+
+    def test_a_pulse_burst_closes_an_open_taskview(self):            # review finding 5
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception.measure_pulse(5.0)
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures(), seconds=1.0))
+
+    def test_camera_dropping_out_closes_an_open_taskview(self):      # re-graded minor 8
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        FakeCamera.blind = True
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures(), seconds=2.0))
+
+    def test_the_gestures_choice_is_kept_in_memory(self):            # review finding 7
+        self.assertFalse(self.perception.gestures_on)
+        with self.connect() as connection:
+            self.perception.set_gestures(connection, True)
+        self.assertTrue(self.perception.gestures_on)
+        other = manager.Perception(self.connect, config=lambda: {}, runner="thread")
+        with self.connect() as connection:
+            self.perception.set_enabled(connection, False)
+        other.start()                                           # not enabled: does not run, but learns the choice
+        self.assertTrue(other.gestures_on)
 
     def test_state_shows_armed_and_the_last_gesture(self):
         handle = self.perception._handle_event

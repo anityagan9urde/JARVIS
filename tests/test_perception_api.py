@@ -58,6 +58,14 @@ class PerceptionApiTests(unittest.TestCase):
         self.assertIn(("gestures", False), calls)
         self.assertFalse(self.get("/perception").json()["settings"]["gestures"])
 
+    def test_the_gesture_gate_does_not_read_the_vault(self):         # review finding 7
+        def no_database():
+            raise AssertionError("the gesture gate opened the database")
+        perception = self.worker.perception
+        with patch.object(perception, "snapshot", lambda: {"running": True, "paused": False}), \
+                patch.object(self.worker, "db_session", no_database), patch.object(perception, "gestures_on", True):
+            self.assertTrue(self.worker._gestures_wanted())
+
     def test_greeting_ack_and_toggle(self):
         self.assertEqual(self.post("/perception/greeting/nope/ack").status_code, 200)
         self.assertEqual(self.post("/perception/toggle").status_code, 200)

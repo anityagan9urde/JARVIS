@@ -90,6 +90,8 @@ class Perception:
         self._owner: list = []
         self._presence = Presence()
         self._last_saved_seen = 0.0
+        self._saw_stopped = False
+        self.gestures_on = False     # the remembered choice, kept here so listeners never read the vault per event
         self._state = self._blank()
 
     def _blank(self) -> dict:
@@ -112,6 +114,7 @@ class Perception:
         """Hand gestures on or off. Remembered; a running webcam process is told, not restarted."""
         settings = {**load_settings(connection), "gestures": bool(on)}
         vault.put(connection, SETTINGS_KEY, settings)
+        self.gestures_on = bool(on)
         self._send("gestures", bool(on))
         if not on:
             self._state["armed"] = False
@@ -129,6 +132,7 @@ class Perception:
             settings = load_settings(connection)
             self._owner = vault.get(connection, OWNER_KEY, []) or []
             last_seen = vault.get(connection, LAST_SEEN_KEY, None)
+        self.gestures_on = bool(settings.get("gestures"))
         if not settings["enabled"]:
             return
         with self._lock:
@@ -149,6 +153,7 @@ class Perception:
         if settings.get("camera_index") is not None:
             config["camera_index"] = settings["camera_index"]
         config["gestures"] = bool(settings.get("gestures"))
+        self._saw_stopped = False
         self._events, self._commands = self.runner.queues()
         self._handle = self.runner.start(config, self._events, self._commands)
         self._state.update(running=True, camera="starting", pid=getattr(self._handle, "pid", None))
@@ -163,10 +168,28 @@ class Perception:
             self.runner.kill(handle)
         if reader is not None:
             reader.join(timeout=5)
+        if handle is not None:
+            self._drain()
         with self._lock:
             self._handle = None
             self._reader = None
             self._state.update(running=False, camera="off", face=False, faces=0, look=None, pid=None)
+
+    def _drain(self) -> None:
+        """Handle what the stopped process said last (a cancel for an open Task View, say), then make sure listeners hear
+        that it stopped, even when it was killed before it could say so."""
+        events = self._events
+        while events is not None:
+            try:
+                event = events.get_nowait()
+            except (queue.Empty, EOFError, OSError, ValueError):
+                break
+            try:
+                self._handle_event(event)
+            except Exception:
+                log.exception("Handling a perception event failed")
+        if not self._saw_stopped:
+            self._handle_event({"kind": "stopped"})
 
     def _send(self, *command) -> bool:
         commands = self._commands
@@ -291,6 +314,9 @@ class Perception:
             if handle is not None and not handle.is_alive() and not self._stopping.is_set():
                 self._state.update(crashes=self._state["crashes"] + 1, last_crash=self.clock(), camera="restarting", face=False)
                 log.warning("The perception process stopped unexpectedly; restarting")
+                if not self._saw_stopped:
+                    # A native crash says nothing: listeners still need to hear it (an open Task View gets closed).
+                    self._handle_event({"kind": "stopped", "crashed": True})
                 delay = self.restart_delays[min(delay_index, len(self.restart_delays) - 1)]
                 delay_index += 1
                 if self._stopping.wait(delay):
@@ -343,6 +369,7 @@ class Perception:
                 waiter[1].update(event)
                 waiter[0].set()
         elif kind == "stopped":
+            self._saw_stopped = True
             state["camera"] = "off" if self._stopping.is_set() else state["camera"]
         for listener in list(self.listeners):
             try:

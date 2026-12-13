@@ -105,7 +105,8 @@ class GestureListener:
     def on_perception(self, kind: str, event: dict) -> None:
         try:
             if kind == "gesture":
-                if self.enabled():
+                # A cancel always closes an open Task View, even once gestures were turned off: that is how it closes.
+                if self.enabled() or (event.get("gesture") == "cancel" and self.actions.taskview_open):
                     self.actions.handle(Event(event["gesture"], float(event.get("t", 0.0)), dict(event.get("detail") or {})))
             elif (kind == "stopped" or (kind == "status" and event.get("camera") == "paused")) and self.actions.taskview_open:
                 self.actions.handle(Event("cancel", 0.0, {}))

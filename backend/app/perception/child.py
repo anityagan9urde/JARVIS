@@ -157,6 +157,11 @@ class GestureStage:
         return t - self._hand_at <= HAND_KEEP_S or self.reader.state != "idle"
 
 
+def wait_s(t: float, now: float, loop_every: float, next_full: float) -> float:
+    """How long to sleep after a loop turn that began at t: until the next turn, but never past the next full step."""
+    return max(0.0, min(t + loop_every, next_full) - now)
+
+
 def intervals(fps: float, live: bool, gestures_active: bool) -> tuple[float, float]:
     """(seconds between full steps, seconds between loop turns). Only the hand tracker runs at the faster rate."""
     full = 1.0 / (max(fps, LIVE_FPS) if live else fps)
@@ -582,6 +587,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                     else:
                         emit_all(gesture_stage.abort(t))
                 elif name == "vitals":
+                    emit_all(gesture_stage.abort(t))   # the burst stops hand tracking; never leave Task View open
                     pulse = {"until": t + float(argument), "samples": [], "centre": None, "lost": None}
             if stop:
                 break
@@ -637,6 +643,8 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 frame = camera.read()
                 status(getattr(camera, "status", "ok"))
                 if frame is None:
+                    if gestures_on and hands is not None:
+                        emit_all(gesture_stage.feed([], last["face"] is True, t))   # no picture is no hand: Task View closes
                     sleep(0.1)
                     continue
                 last_frame = frame
@@ -658,7 +666,7 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                         emit({"kind": "gestures", "available": False})
                     if pulse is None and t < next_full:
                         # Between full steps only the hand tracker runs; face, mood and pose keep their own rate.
-                        remaining = loop_every - (clock() - t)
+                        remaining = wait_s(t, clock(), loop_every, next_full)
                         if remaining > 0:
                             sleep(remaining)
                         continue
@@ -743,12 +751,13 @@ def run(config: dict, events, commands, parts: Parts | None = None, clock: Calla
                 errors += 1
                 log.exception("Perception step failed")
                 if errors >= MAX_ERRORS:
+                    emit_all(gesture_stage.abort(t))
                     status("error")
                     release()
                     errors = 0
                     retry_at = t + retry_s
 
-            remaining = loop_every - (clock() - t)
+            remaining = wait_s(t, clock(), loop_every, next_full)
             if remaining > 0:
                 sleep(remaining)
     finally:

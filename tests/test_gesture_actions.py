@@ -75,9 +75,6 @@ class ActionTests(unittest.TestCase):
         self.assertEqual(keys.calls, [])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 def pressed(keys):
     return [vks for name, vks in keys.calls if name == "press"]
@@ -144,6 +141,22 @@ class ListenerTests(unittest.TestCase):
         listener.on_perception("stopped", {"kind": "stopped"})
         self.assertNotIn((ESCAPE,), pressed(keys))
 
+    def test_a_cancel_closes_taskview_even_after_gestures_are_turned_off(self):   # review finding 2
+        keys = FakeKeys()
+        on = [True]
+        listener = GestureListener(Actions(keys), enabled=lambda: on[0])
+        listener.on_perception("gesture", gesture("taskview_open"))
+        on[0] = False
+        listener.on_perception("gesture", gesture("cancel"))
+        self.assertEqual(pressed(keys)[-1], (ESCAPE,))
+        listener.on_perception("gesture", gesture("cancel"))         # nothing open now: nothing sent
+        self.assertEqual(pressed(keys).count((ESCAPE,)), 1)
+
+    def test_a_cancel_with_nothing_open_and_gestures_off_sends_nothing(self):
+        keys = FakeKeys()
+        GestureListener(Actions(keys), enabled=lambda: False).on_perception("gesture", gesture("cancel"))
+        self.assertEqual(pressed(keys), [])
+
     def test_other_events_are_ignored(self):
         keys = FakeKeys()
         GestureListener(Actions(keys), enabled=lambda: True).on_perception("mood", {"kind": "mood"})
@@ -154,3 +167,7 @@ class ListenerTests(unittest.TestCase):
             def press(self, *vks):
                 raise OSError("SendInput failed")
         GestureListener(Actions(Broken()), enabled=lambda: True).on_perception("gesture", gesture("next"))
+
+
+if __name__ == "__main__":
+    unittest.main()
