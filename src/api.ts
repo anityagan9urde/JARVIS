@@ -53,7 +53,7 @@ export const api = {
   removeFeed: (id: string) => request('DELETE', '/feeds/' + id),
   snapshot: (id: string) => request<{ image: string; at: string }>('GET', '/feeds/' + id + '/snapshot'),
   perception: () => request<PerceptionState>('GET', '/perception'),
-  perceptionSettings: (body: { enabled?: boolean; camera_index?: number }) => request<PerceptionState>('POST', '/perception/settings', body),
+  perceptionSettings: (body: { enabled?: boolean; camera_index?: number; gestures?: boolean }) => request<PerceptionState>('POST', '/perception/settings', body),
   perceptionToggle: () => request<PerceptionState>('POST', '/perception/toggle', {}),
   perceptionFrame: () => request<{ image: string }>('GET', '/perception/frame'),
   enroll: (seconds = 8) => request<{ ok: boolean; samples: number }>('POST', '/perception/enroll', { seconds }),

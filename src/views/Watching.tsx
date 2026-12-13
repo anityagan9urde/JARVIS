@@ -11,6 +11,18 @@ const CAMERA_WORDS: Record<string, string> = {
   model_failed: 'A vision model failed to load. Retrying.', restarting: 'Restarting after a problem.', error: 'Something keeps failing. Retrying.',
 }
 
+const GESTURE_WORDS: Record<string, string> = {
+  next: 'next song', previous: 'previous song', volume_up: 'volume up', volume_down: 'volume down',
+  taskview_open: 'Task View', pick: 'picked a window', cancel: 'cancelled',
+}
+
+function gestureLine(state: PerceptionState): string {
+  if (state.gestures_available === false) return 'The hand model is missing, so gestures are off.'
+  const ready = state.armed ? 'Ready for a gesture.' : 'Raise an open palm to start.'
+  const last = state.last_gesture ? ' Last: ' + (GESTURE_WORDS[state.last_gesture.kind] ?? state.last_gesture.kind) + '.' : ''
+  return ready + last
+}
+
 function who(state: PerceptionState): string {
   if (!state.face) return 'Nobody is at the desk.'
   if (!state.enrolled) return 'Someone is at the desk. Teach me your face so I know it is you.'
@@ -68,6 +80,17 @@ export function Watching() {
           </select>
         </label>
       </p>
+
+      <h3>Hand gestures</h3>
+      <p className="view-note">
+        Control the PC with one hand while watching is on. Hold an open palm still for a moment first. Then flick left for the next song or right for the previous one (only while something is playing), pinch and slide up or down for the volume, or bunch your fingertips and pull back for Task View: move to choose, open your hand to pick, drop it to cancel.
+      </p>
+      <p className="observe-actions">
+        <button className="plain-action" disabled={Boolean(busy)} onClick={() => void run('gestures', () => api.perceptionSettings({ gestures: !state.settings.gestures }))}>
+          {state.settings.gestures ? 'Turn hand gestures off' : 'Turn hand gestures on'}
+        </button>
+      </p>
+      {state.settings.gestures && live && <p className="view-note" role="status">{gestureLine(state)}</p>}
 
       {live && (
         <>

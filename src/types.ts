@@ -165,7 +165,10 @@ export type PerceptionState = {
   crashes: number
   home: string
   cpu_percent: number | null
-  settings: { enabled: boolean; camera_index: number | null }
+  gestures_available: boolean | null
+  armed: boolean
+  last_gesture: { kind: string; at: number } | null
+  settings: { enabled: boolean; camera_index: number | null; gestures: boolean }
 }
 
 export type MusicStatus = {
