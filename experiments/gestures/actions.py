@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from reader import Event
+import backend_path  # noqa: F401
+from app.perception.gestures import Event
 
 LWIN, TAB, RETURN, ESCAPE = 0x5B, 0x09, 0x0D, 0x1B
 LEFT, UP, RIGHT, DOWN = 0x25, 0x26, 0x27, 0x28

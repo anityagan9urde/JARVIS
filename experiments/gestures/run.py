@@ -39,8 +39,9 @@ ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
 
 from actions import Actions, WinKeys  # noqa: E402
-from reader import Reader, Settings  # noqa: E402
-from shapes import Hand, is_bunch, is_open, is_pinch, largest  # noqa: E402
+import backend_path  # noqa: E402,F401
+from app.perception.gestures import Reader, Settings  # noqa: E402
+from app.perception.hand_shapes import Hand, is_bunch, is_open, is_pinch, largest  # noqa: E402
 from trials import Logged, practice_trials, report, score_trial, summarise  # noqa: E402
 
 FACE_EVERY_S = 0.25
@@ -83,7 +84,6 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
 
 def model_file(name: str, file: str) -> str:
     os.environ.setdefault("JARVIS_DATA_DIR", str(Path(os.environ["APPDATA"]) / "jarvis" / "data"))
-    sys.path.insert(0, str(ROOT / "backend"))
     from app import models
 
     return str(models.path(name) / file)

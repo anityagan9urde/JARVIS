@@ -10,7 +10,8 @@ import random
 import statistics
 from dataclasses import dataclass
 
-from reader import Event
+import backend_path  # noqa: F401
+from app.perception.gestures import Event
 
 IGNORED = {"point", "step"}
 TARGET_RECOGNISED = 0.9

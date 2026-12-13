@@ -1,7 +1,8 @@
 import unittest
 
+import support  # noqa: F401
 from fake_hands import blend, bunch, fist, open_hand, pinch
-from shapes import Hand, centre, is_bunch, is_open, is_pinch, largest, size
+from app.perception.hand_shapes import Hand, centre, is_bunch, is_open, is_pinch, largest, size
 
 
 class ShapeTests(unittest.TestCase):

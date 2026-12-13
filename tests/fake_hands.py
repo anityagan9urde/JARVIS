@@ -5,7 +5,8 @@ wrist at (x, y + scale), so a hand's size (wrist to middle knuckle) is exactly `
 """
 from __future__ import annotations
 
-from shapes import Hand
+import support  # noqa: F401
+from app.perception.hand_shapes import Hand
 
 # Knuckles (MCP) of index, middle, ring, pinky in hand units.
 KNUCKLES = ((-0.3, -0.95), (0.0, -1.0), (0.28, -0.93), (0.52, -0.82))

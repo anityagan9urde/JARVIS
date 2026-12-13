@@ -1,7 +1,8 @@
 import random
 import unittest
 
-from reader import Event
+import backend_path  # noqa: F401
+from app.perception.gestures import Event
 from trials import PRACTICE, Logged, Trial, practice_trials, report, score_trial, summarise
 
 

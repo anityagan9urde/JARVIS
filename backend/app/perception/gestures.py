@@ -20,7 +20,7 @@ import math
 from collections import deque
 from dataclasses import dataclass, field, fields, replace
 
-from shapes import Hand, centre, is_bunch, is_open, is_pinch, size
+from .hand_shapes import Hand, centre, is_bunch, is_open, is_pinch, size
 
 EPS = 1e-9
 

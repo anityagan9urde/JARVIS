@@ -1,9 +1,10 @@
 import unittest
 from dataclasses import replace
 
+import support  # noqa: F401
 from fake_hands import bunch, fist, open_hand, pinch
-from reader import Event, Settings
-from reader import Reader as ArmedReader
+from app.perception.gestures import Event, Settings
+from app.perception.gestures import Reader as ArmedReader
 
 
 def Reader(settings=None):

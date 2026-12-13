@@ -1,7 +1,7 @@
 import unittest
 
 from actions import Actions
-from reader import Event
+from app.perception.gestures import Event
 
 
 class FakeKeys:
