@@ -26,6 +26,8 @@ from .health import store as health_store
 from .health.module import HealthModule
 from .music.host import MusicHost
 from .perception import greeting as greeting_words
+from .perception import media_status
+from .perception.gesture_actions import Actions, GestureListener
 from .perception.manager import Perception, load_settings as perception_settings
 
 
@@ -934,6 +936,11 @@ def perception_config() -> dict:
     except Exception:
         logging.getLogger(__name__).warning("The pose model is unavailable; posture and falls are off", exc_info=True)
         pose = None
+    try:
+        hand = str(model_files.path("hand-landmarker") / "hand_landmarker.task")
+    except Exception:
+        logging.getLogger(__name__).warning("The hand model is unavailable; hand gestures are off", exc_info=True)
+        hand = None
     old_settings = OLD_MOOD_MUSIC / "settings.json"
     camera = 0
     try:
@@ -947,7 +954,7 @@ def perception_config() -> dict:
         "models": {
             "face_landmarker": str(landmarker / "face_landmarker.task"), "emotion": str(emotion / "enet_b0_8_va_mtl.onnx"),
             "yunet": str(identity / "face_detection_yunet_2023mar.onnx"), "sface": str(identity / "face_recognition_sface_2021dec.onnx"),
-            "pose": pose,
+            "pose": pose, "hand": hand,
         },
     }
 
@@ -967,6 +974,33 @@ def compose_greeting(away_seconds: float | None) -> str:
 
 perception = Perception(db_session, config=perception_config, greeter=compose_greeting)
 perception.listeners.append(music.on_perception)
+
+
+class _LazyWinKeys:
+    """The real input sender, made on first use, so importing the worker never touches user32."""
+
+    def __init__(self):
+        self._keys = None
+
+    def __getattr__(self, name):
+        if self._keys is None:
+            from .perception.gesture_actions import WinKeys
+
+            self._keys = WinKeys()
+        return getattr(self._keys, name)
+
+
+def _gestures_wanted() -> bool:
+    state = perception.snapshot()
+    if not state["running"] or state["paused"]:
+        return False
+    with db_session() as connection:
+        return bool(perception_settings(connection).get("gestures"))
+
+
+perception.listeners.append(
+    GestureListener(Actions(_LazyWinKeys(), playing=media_status.playing), enabled=_gestures_wanted).on_perception
+)
 music.force_mood = perception.force_mood
 
 
@@ -991,6 +1025,7 @@ def stop_senses() -> None:
 class PerceptionSettings(BaseModel):
     enabled: bool | None = None
     camera_index: int | None = Field(default=None, ge=0, le=8)
+    gestures: bool | None = None
 
 
 class EnrollRequest(BaseModel):
@@ -1035,7 +1070,11 @@ async def perception_save(body: PerceptionSettings):
             perception.set_camera(connection, changes["camera_index"])
         if "enabled" in changes:
             perception.set_enabled(connection, bool(changes["enabled"]))
+        if changes.get("gestures") is not None:
+            perception.set_gestures(connection, bool(changes["gestures"]))
         enabled = perception_settings(connection)["enabled"]
+    if set(changes) <= {"gestures"}:
+        return _perception_view()   # the running webcam process was told; nothing to restart
     if "camera_index" in changes or not enabled:
         await asyncio.to_thread(perception.stop)
     if enabled:

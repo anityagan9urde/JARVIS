@@ -374,10 +374,10 @@ def palm_bunch_pull_then_hold(s):
 
 
 class GestureProcessTests(PerceptionTests):
-    def setUp(self):
-        super().setUp()
-        self.perception.config = lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2,
-                                          "gestures": True}
+    def start(self):
+        with self.connect() as connection:
+            self.perception.set_gestures(connection, True)
+        super().start()
 
     def gestures(self):
         return [p.get("gesture") for p in self.payloads if p.get("kind") == "gesture"]
@@ -417,9 +417,8 @@ class GestureProcessTests(PerceptionTests):
         self.assertEqual(self.world.hand_calls, [])
 
     def test_no_hand_tracking_when_gestures_are_off(self):
-        self.perception.config = lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2}
         self.world.hand_script = palm_then_flick_left
-        self.start()
+        PerceptionTests.start(self)                              # watching on, gestures left off
         self.assertTrue(wait_for(lambda: "mood" in self.events))
         self.assertEqual(self.world.hand_calls, [])
 
@@ -435,6 +434,32 @@ class GestureProcessTests(PerceptionTests):
         self.assertEqual(during, [])
         calls = len(self.world.hand_calls)
         self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > calls))   # hands resume after the burst
+
+
+    def test_gestures_are_off_by_default_and_remembered(self):
+        with self.connect() as connection:
+            self.assertFalse(manager.load_settings(connection)["gestures"])
+            self.perception.set_gestures(connection, True)
+            self.assertTrue(manager.load_settings(connection)["gestures"])
+
+    def test_turning_gestures_on_while_running_starts_hand_tracking(self):
+        self.world.hand_script = palm_then_flick_left
+        PerceptionTests.start(self)
+        self.assertTrue(wait_for(lambda: "mood" in self.events))
+        with self.connect() as connection:
+            self.perception.set_gestures(connection, True)
+        self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > 0))
+
+    def test_state_shows_armed_and_the_last_gesture(self):
+        handle = self.perception._handle_event
+        handle({"kind": "gestures", "available": True})
+        handle({"kind": "hands", "armed": True})
+        handle({"kind": "gesture", "gesture": "next", "t": 1.0, "detail": {}})
+        handle({"kind": "gesture", "gesture": "point", "t": 1.1, "detail": {"x": 0.5, "y": 0.5}})
+        state = self.perception.snapshot()
+        self.assertTrue(state["armed"])
+        self.assertTrue(state["gestures_available"])
+        self.assertEqual(state["last_gesture"]["kind"], "next")
 
 
 if __name__ == "__main__":

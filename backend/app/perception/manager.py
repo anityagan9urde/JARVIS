@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 SETTINGS_KEY = "perception.settings"
 OWNER_KEY = "perception.owner"
 LAST_SEEN_KEY = "perception.last_owner_seen"
-DEFAULTS = {"enabled": False, "camera_index": None}
+DEFAULTS = {"enabled": False, "camera_index": None, "gestures": False}
 PRESENCE_TICK_S = 5.0
 SAVE_SEEN_EVERY_S = 60.0
 
@@ -98,6 +98,7 @@ class Perception:
             "someone_else": False, "look": None, "quality": None, "mood": None, "calibration": None,
             "enrolled": False, "enrolling": False, "greeting": None, "crashes": 0, "last_crash": None, "pid": None,
             "home": "unknown", "measuring": False, "live_pulse": False,
+            "gestures_available": None, "armed": False, "last_gesture": None,
         }
 
     # ---------------------------------------------------------------- settings
@@ -105,6 +106,15 @@ class Perception:
     def set_enabled(self, connection, enabled: bool) -> dict:
         settings = {**load_settings(connection), "enabled": bool(enabled)}
         vault.put(connection, SETTINGS_KEY, settings)
+        return settings
+
+    def set_gestures(self, connection, on: bool) -> dict:
+        """Hand gestures on or off. Remembered; a running webcam process is told, not restarted."""
+        settings = {**load_settings(connection), "gestures": bool(on)}
+        vault.put(connection, SETTINGS_KEY, settings)
+        self._send("gestures", bool(on))
+        if not on:
+            self._state["armed"] = False
         return settings
 
     def set_camera(self, connection, index: int | None) -> dict:
@@ -138,6 +148,7 @@ class Perception:
             settings = load_settings(connection)
         if settings.get("camera_index") is not None:
             config["camera_index"] = settings["camera_index"]
+        config["gestures"] = bool(settings.get("gestures"))
         self._events, self._commands = self.runner.queues()
         self._handle = self.runner.start(config, self._events, self._commands)
         self._state.update(running=True, camera="starting", pid=getattr(self._handle, "pid", None))
@@ -317,6 +328,12 @@ class Perception:
             state["mood"] = event["view"]
         elif kind == "vitals":
             state["measuring"] = False
+        elif kind == "gestures":
+            state["gestures_available"] = bool(event["available"])
+        elif kind == "hands":
+            state["armed"] = bool(event["armed"])
+        elif kind == "gesture" and event.get("gesture") not in ("point", "step"):
+            state["last_gesture"] = {"kind": event["gesture"], "at": self.clock()}
         elif kind == "calibration":
             state["calibration"] = None if event["progress"] >= 1.0 else event["progress"]
         elif kind in ("frame", "enrolled"):
