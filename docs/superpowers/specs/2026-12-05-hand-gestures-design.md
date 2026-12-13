@@ -1,6 +1,6 @@
 # Hand gestures: design
 
-Date: 2026-12-05. Shaped with the owner in conversation; awaiting their approval.
+Date: 2026-12-05. Shaped with the owner in conversation and approved. Part 1 results and part 2 decisions added 2026-12-13.
 
 ## Why
 
@@ -118,6 +118,19 @@ app, a browser tab, and so on. Nothing else is ever sent.
 when meant; at most one accidental trigger per hour of normal desk use, counting all gestures together; a swipe or
 volume step acted on within 0.3 s; Task View open within 0.5 s of the pull back.
 
+### Part 1 results (the owner signed off on 2026-12-13)
+
+- **Arming, added in tuning at the owner's choice ("raise and pause").** No gesture starts until an open palm or a
+  pinch is held still (moving under 0.15 hand sizes) and raised (fingertips' centre in the top 70% of the frame) for
+  0.2 s. That arms gestures for 5 s, and every gesture event extends it. Without arming, normal desk use gave about
+  104 accidental triggers an hour; replaying the same 15 minutes with arming gives 1.
+- **Both Task View ways stay; pointer is the default** (the owner's choice). Steps mode scored the same (93%).
+- **Final practice session, with arming:** swipes 95%, volume 90%, window switch 93%; every reaction 0.03 s or less.
+- The tuned values are the defaults of `Settings` in the reader. Touch-ups from tuning: a swipe is a flick of half a
+  hand width within 0.25 s, confirmed after 0.15 s so a wind-up turns into the opposite swipe; a bunch is fingertips
+  within 0.4 hand sizes; the pull back is 10% smaller within 1 s; an open hand that is moving down is a cancel on its
+  way, not a pick.
+
 ### Part 2: into JARVIS (after the owner is happy with the test numbers)
 
 - The gesture reader moves into `backend/app/perception/`. The webcam process (`child.py`) gets a hand stage. It
@@ -131,6 +144,17 @@ volume step acted on within 0.3 s; Task View open within 0.5 s of the pull back.
 - Tests for the gesture reader on landmark sequences, and for the worker's mapping from events to keys with a fake
   input sender.
 - The README gets a short section listing the gestures.
+
+**Part 2 decisions (Claude's calls, made while planning):**
+- The reader and the hand shapes move into `backend/app/perception/` as the one copy; the test script imports them.
+- While a hand is up, the loop runs at 20 frames a second, but the face, mood and pose work still runs at its normal
+  rate: only the hand tracker runs on every frame. The face guard uses the latest face reading.
+- During a pulse measurement (the 30 fps burst), hand tracking is skipped.
+- If Windows' media status cannot be read, swipes act anyway (the arming still guards them). Read with the `winrt`
+  packages for `Windows.Media.Control`; any media session that is playing counts.
+- Task View is never left open: turning gestures off, pausing or stopping watching, or the webcam process stopping
+  sends the cancel.
+- A missing hand model turns off gestures only; watching carries on.
 
 ## Left to the builder
 
