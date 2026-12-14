@@ -10,3 +10,5 @@ __pycache__/
 
 .venv312/
 .superpowers/
+experiments/gestures/results/*.json
+experiments/gestures/*.jsonl

@@ -42,6 +42,30 @@ class PerceptionApiTests(unittest.TestCase):
         self.assertEqual(calls[-1], "stop")
         self.assertEqual(self.post("/perception/settings", {"camera_index": 9}).status_code, 422)
 
+    def test_gestures_setting_is_off_by_default_remembered_and_needs_no_restart(self):
+        self.assertFalse(self.get("/perception").json()["settings"]["gestures"])
+        calls = []
+        with patch.object(self.worker.perception, "start", lambda: calls.append("start")), \
+                patch.object(self.worker.perception, "stop", lambda: calls.append("stop")), \
+                patch.object(self.worker.perception, "_send", lambda *command: calls.append(command) or True):
+            on = self.post("/perception/settings", {"gestures": True})
+            self.assertEqual(on.status_code, 200, on.text)
+            self.assertTrue(on.json()["settings"]["gestures"])
+            self.assertTrue(self.get("/perception").json()["settings"]["gestures"])
+            self.post("/perception/settings", {"gestures": False})
+        self.assertNotIn("stop", calls)
+        self.assertIn(("gestures", True), calls)
+        self.assertIn(("gestures", False), calls)
+        self.assertFalse(self.get("/perception").json()["settings"]["gestures"])
+
+    def test_the_gesture_gate_does_not_read_the_vault(self):         # review finding 7
+        def no_database():
+            raise AssertionError("the gesture gate opened the database")
+        perception = self.worker.perception
+        with patch.object(perception, "snapshot", lambda: {"running": True, "paused": False}), \
+                patch.object(self.worker, "db_session", no_database), patch.object(perception, "gestures_on", True):
+            self.assertTrue(self.worker._gestures_wanted())
+
     def test_greeting_ack_and_toggle(self):
         self.assertEqual(self.post("/perception/greeting/nope/ack").status_code, 200)
         self.assertEqual(self.post("/perception/toggle").status_code, 200)

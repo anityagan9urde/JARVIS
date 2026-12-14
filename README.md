@@ -143,6 +143,14 @@ The Watching view turns on the webcam. It is off until you switch it on, and Ctr
 - **Privacy.** The camera runs in its own process at below-normal priority. Frames stay in that process's memory. A single picture leaves it only when you ask for one, and it is never written to disk.
 - **Mood music.** The Music view runs your Mood Music app's engine inside JARVIS, with your sorted library and Spotify login carried over. It is off until you turn it on. Close the standalone Mood Music app first, or the two will fight over the camera.
 
+**Hand gestures.** Off by default; turn them on in the Watching view. They work while watching is on. Hold an open palm still for a moment first (a still pinch works too, for the volume), then:
+
+- flick left for the next song, or right for the previous one, while something is playing;
+- pinch thumb and index finger and slide up or down for the volume;
+- bunch your fingertips and pull back for Task View, move to choose, open your hand to pick, or drop it to cancel.
+
+The webcam process runs the hand tracker at 20 frames a second only while a hand is up. Windows does not accept the input over windows running as administrator.
+
 The lock file is installed with `--no-deps` because `hsemotion-onnx` asks for `opencv-python`, which clashes with the `opencv-contrib-python` build MediaPipe needs.
 
 ## Health

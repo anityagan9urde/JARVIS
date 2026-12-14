@@ -18,13 +18,14 @@ FRAME = np.zeros((48, 64, 3), dtype=np.uint8)
 class FakeCamera:
     opened = 0
     released = 0
+    blind = False      # read() gives no picture, as a camera dropping out does
 
     def __init__(self, index):
         FakeCamera.opened += 1
         self.status = "ok"
 
     def read(self):
-        return FRAME
+        return None if FakeCamera.blind else FRAME
 
     def release(self):
         FakeCamera.released += 1
@@ -42,6 +43,9 @@ class World:
         self.dark = False
         self.covered = False
         self.camera_broken = False
+        self.hand_script = None      # seconds since the hand tracker started -> a fake hand, or None
+        self.hands_broken = False
+        self.hand_calls: list[float] = []
         rng = random.Random(4)
         self.owner = [rng.gauss(0, 1) for _ in range(128)]
         self.stranger = [rng.gauss(0, 1) for _ in range(128)]
@@ -116,6 +120,24 @@ class World:
                 raise RuntimeError("pose model failed to load")
             return Pose()
 
+        class Hands:
+            def __init__(self):
+                self.started = time.monotonic()
+
+            def process(self, frame, ts):
+                now = time.monotonic()
+                world.hand_calls.append(now)
+                hand = world.hand_script(now - self.started) if world.hand_script else None
+                return [] if hand is None else [[(1.0 - x, y) for x, y in hand.points]]
+
+            def close(self):
+                pass
+
+        def hands(path):
+            if world.hands_broken:
+                raise FileNotFoundError("The hand model is missing")
+            return Hands()
+
         def camera(index):
             if world.camera_broken:
                 raise RuntimeError("camera busy")
@@ -124,7 +146,7 @@ class World:
         return child.Parts(
             camera=camera, tracker=lambda path: Tracker(), emotion=lambda path: Emotion(), identity=lambda paths: Identity(),
             stage=Stage, quality=lambda frame, obs: __import__("moodmusic.vision.types", fromlist=["QualityReport"]).QualityReport(not world.dark, None if not world.dark else "Too dark"),
-            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose, blind=lambda frame: world.covered,
+            encode=lambda frame: b"\xff\xd8fake-jpeg", pose=pose, blind=lambda frame: world.covered, hands=hands,
         )
 
 
@@ -158,6 +180,7 @@ class PerceptionTests(unittest.TestCase):
         self.events = []
         self.clock = [10_000.0]
         FakeCamera.opened = FakeCamera.released = 0
+        FakeCamera.blind = False
         self.perception = manager.Perception(
             connect, config=lambda: {"camera_index": 1, "fps": 40, "models": {}, "data": {}, "retry_s": 0.2},
             greeter=lambda away: self.greetings.append(away) or f"Welcome back after {away}",
@@ -337,6 +360,186 @@ class PerceptionTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: FakeCamera.released == 1))
         self.assertFalse(self.perception.snapshot()["running"])
         self.assertFalse(any(thread.name.startswith("perception") and thread.is_alive() for thread in threading.enumerate()))
+
+
+# ---------------------------------------------------------------------- hand gestures
+
+from fake_hands import bunch, open_hand  # noqa: E402
+
+
+def palm_then_flick_left(s):
+    """A still raised palm for 0.6 s, a flick to the owner's left over 0.15 s, then held there."""
+    if s < 0.6:
+        return open_hand(0.75, 0.4, 0.2)
+    if s < 0.75:
+        return open_hand(0.75 - 0.5 * (s - 0.6) / 0.15, 0.4, 0.2)
+    return open_hand(0.25, 0.4, 0.2)
+
+
+def palm_bunch_pull_then_hold(s):
+    """Palm 0.6 s, bunch, pull back to 80% over 0.3 s: Task View opens; then the bunch stays up."""
+    if s < 0.6:
+        return open_hand(0.5, 0.4, 0.2)
+    if s < 0.7:
+        return bunch(0.5, 0.62, 0.2)
+    scale = 0.2 - 0.04 * min(1.0, (s - 0.7) / 0.3)
+    return bunch(0.5, 0.5 + 0.6 * scale, scale)
+
+
+class GestureProcessTests(PerceptionTests):
+    def start(self):
+        with self.connect() as connection:
+            self.perception.set_gestures(connection, True)
+        super().start()
+
+    def gestures(self):
+        return [p.get("gesture") for p in self.payloads if p.get("kind") == "gesture"]
+
+    def test_a_flick_reaches_listeners_as_a_gesture(self):
+        self.world.hand_script = palm_then_flick_left
+        self.start()
+        self.assertTrue(wait_for(lambda: "next" in self.gestures()), self.gestures())
+        self.assertTrue(any(p.get("kind") == "gestures" and p["available"] is True for p in self.payloads))
+
+    def test_gestures_off_mid_taskview_cancels(self):           # Review Focus 2
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception._send("gestures", False)
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures()))
+
+    def test_pause_mid_taskview_cancels(self):                  # Review Focus 2
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception.pause()
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures()))
+
+    def test_stop_mid_taskview_cancels(self):
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception.stop()
+        self.assertIn("cancel", self.gestures())
+
+    def test_missing_hand_model_leaves_watching_working(self):  # Review Focus 3
+        self.world.hands_broken = True
+        self.start()
+        self.assertTrue(wait_for(lambda: "mood" in self.events))
+        self.assertTrue(any(p.get("kind") == "gestures" and p["available"] is False for p in self.payloads))
+        self.assertEqual(self.world.hand_calls, [])
+
+    def test_no_hand_tracking_when_gestures_are_off(self):
+        self.world.hand_script = palm_then_flick_left
+        PerceptionTests.start(self)                              # watching on, gestures left off
+        self.assertTrue(wait_for(lambda: "mood" in self.events))
+        self.assertEqual(self.world.hand_calls, [])
+
+    def test_pulse_burst_skips_the_hand_stage(self):            # Review Focus 5
+        self.world.hand_script = lambda s: open_hand(0.5, 0.4, 0.2)
+        self.start()
+        self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > 5))
+        asked = time.monotonic()
+        self.assertTrue(self.perception.measure_pulse(0.6))
+        self.assertTrue(wait_for(lambda: "vitals" in self.events, seconds=6))
+        answered = time.monotonic()
+        during = [c for c in self.world.hand_calls if asked + 0.15 < c < answered - 0.15]
+        self.assertEqual(during, [])
+        calls = len(self.world.hand_calls)
+        self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > calls))   # hands resume after the burst
+
+
+    def test_gestures_are_off_by_default_and_remembered(self):
+        with self.connect() as connection:
+            self.assertFalse(manager.load_settings(connection)["gestures"])
+            self.perception.set_gestures(connection, True)
+            self.assertTrue(manager.load_settings(connection)["gestures"])
+
+    def test_turning_gestures_on_while_running_starts_hand_tracking(self):
+        self.world.hand_script = palm_then_flick_left
+        PerceptionTests.start(self)
+        self.assertTrue(wait_for(lambda: "mood" in self.events))
+        with self.connect() as connection:
+            self.perception.set_gestures(connection, True)
+        self.assertTrue(wait_for(lambda: len(self.world.hand_calls) > 0))
+
+    def fake_runner(self, on_kill=None):
+        """A runner whose 'process' is only a handle: the test puts its last words on the events queue."""
+        class Handle:
+            alive = True
+            pid = None
+
+            def is_alive(self):
+                return self.alive
+
+        handle = Handle()
+        self.perception.runner.start = lambda config, events, commands: handle
+        def kill(h):
+            if on_kill:
+                on_kill(self.perception._events)
+            h.alive = False
+        self.perception.runner.kill = kill
+        return handle
+
+    def test_a_crash_tells_listeners_the_process_stopped(self):      # review finding 1
+        handle = self.fake_runner()
+        self.start()
+        handle.alive = False                                   # died natively: no stopped event of its own
+        self.assertTrue(wait_for(lambda: any(p.get("kind") == "stopped" and p.get("crashed") for p in self.payloads)))
+
+    def test_stop_handles_what_the_process_said_last(self):          # review finding 3
+        def last_words(events):
+            for i in range(200):
+                events.put({"kind": "gesture", "gesture": "point", "t": i, "detail": {"x": 0.5, "y": 0.5}})
+            events.put({"kind": "gesture", "gesture": "cancel", "t": 300.0, "detail": {}})
+            events.put({"kind": "stopped"})
+        self.fake_runner(last_words)
+        self.start()
+        self.perception.stop()
+        self.assertIn("cancel", self.gestures())
+        self.assertEqual(self.events.count("stopped"), 1)
+
+    def test_stop_without_last_words_still_says_stopped(self):       # review finding 3, a killed process
+        self.fake_runner()
+        self.start()
+        self.perception.stop()
+        self.assertIn("stopped", self.events)
+
+    def test_a_pulse_burst_closes_an_open_taskview(self):            # review finding 5
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        self.perception.measure_pulse(5.0)
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures(), seconds=1.0))
+
+    def test_camera_dropping_out_closes_an_open_taskview(self):      # re-graded minor 8
+        self.world.hand_script = palm_bunch_pull_then_hold
+        self.start()
+        self.assertTrue(wait_for(lambda: "taskview_open" in self.gestures()), self.gestures())
+        FakeCamera.blind = True
+        self.assertTrue(wait_for(lambda: "cancel" in self.gestures(), seconds=2.0))
+
+    def test_the_gestures_choice_is_kept_in_memory(self):            # review finding 7
+        self.assertFalse(self.perception.gestures_on)
+        with self.connect() as connection:
+            self.perception.set_gestures(connection, True)
+        self.assertTrue(self.perception.gestures_on)
+        other = manager.Perception(self.connect, config=lambda: {}, runner="thread")
+        with self.connect() as connection:
+            self.perception.set_enabled(connection, False)
+        other.start()                                           # not enabled: does not run, but learns the choice
+        self.assertTrue(other.gestures_on)
+
+    def test_state_shows_armed_and_the_last_gesture(self):
+        handle = self.perception._handle_event
+        handle({"kind": "gestures", "available": True})
+        handle({"kind": "hands", "armed": True})
+        handle({"kind": "gesture", "gesture": "next", "t": 1.0, "detail": {}})
+        handle({"kind": "gesture", "gesture": "point", "t": 1.1, "detail": {"x": 0.5, "y": 0.5}})
+        state = self.perception.snapshot()
+        self.assertTrue(state["armed"])
+        self.assertTrue(state["gestures_available"])
+        self.assertEqual(state["last_gesture"]["kind"], "next")
 
 
 if __name__ == "__main__":
